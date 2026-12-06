@@ -403,6 +403,16 @@ async def examen_inicio(req: Request):
     return JSONResponse(r, status_code=200 if r["ok"] else 400)
 
 
+@app.post(PREFIJO + "/publico/examen/responder")
+async def examen_responder(req: Request):
+    try:
+        cuerpo = await req.json()
+    except ValueError:
+        cuerpo = {}
+    r = examen.responder(cuerpo)
+    return JSONResponse(r, status_code=200 if r["ok"] else 400)
+
+
 @app.post(PREFIJO + "/publico/examen/fin")
 async def examen_fin(req: Request):
     try:

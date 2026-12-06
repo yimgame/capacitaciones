@@ -42,6 +42,8 @@ def iniciar():
                 c.execute(f"ALTER TABLE {tabla} ADD COLUMN curso_version INTEGER")
         if "consentimiento" not in {r["name"] for r in c.execute("PRAGMA table_info(examen_sesiones)")}:   # 2026-11-25
             c.execute("ALTER TABLE examen_sesiones ADD COLUMN consentimiento INTEGER")
+        if "fijas" not in {r["name"] for r in c.execute("PRAGMA table_info(examen_sesiones)")}:   # 2026-12-06 ruleta
+            c.execute("ALTER TABLE examen_sesiones ADD COLUMN fijas TEXT")    # respuestas ya corregidas al momento
         if "detalle" not in {r["name"] for r in c.execute("PRAGMA table_info(resultados)")}:   # 2026-11-25
             c.execute("ALTER TABLE resultados ADD COLUMN detalle TEXT")   # fallas con la respuesta (para volver a verlo)
         if "diploma" not in {r["name"] for r in c.execute("PRAGMA table_info(resultados)")}:   # 2026-11-24
@@ -169,6 +171,37 @@ def inicio(b):
                           for i, p in enumerate(elegidas)]}
 
 
+def responder(b):
+    """Ruleta con «al momento»: corrige UNA pregunta apenas la contesta y la deja fija (no se puede cambiar después:
+    en fin() manda la respuesta guardada acá, no la que mande el navegador)."""
+    b = b if isinstance(b, dict) else {}
+    try:
+        n = int(b.get("n"))
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "Pregunta inválida."}
+    with closing(cursos.con()) as c, c:
+        s = c.execute("SELECT * FROM examen_sesiones WHERE sesion=? AND creado>=?",
+                      (str(b.get("sesion") or "x"), time.time() - VENCE_SESION)).fetchone()
+        if not s:
+            return {"ok": False, "error": "Sesión inválida o vencida. Volvé a empezar la capacitación."}
+        preguntas = json.loads(s["preguntas"])
+        if not 0 <= n < len(preguntas):
+            return {"ok": False, "error": "Pregunta inválida."}
+        curso = cursos.obtener(s["curso"]) or {}
+        paso = next((x for x in curso.get("flujo") or [] if x["id"] == preguntas[n].get("paso")), None)
+        if not paso or not (paso.get("ruleta") and paso.get("al_momento")):
+            return {"ok": False, "error": "Esta pregunta no se corrige al momento."}
+        fijas = json.loads(s["fijas"] or "{}")
+        if str(n) not in fijas:
+            elegida = str(b.get("respuesta") or "")[:500]
+            if elegida not in preguntas[n]["opciones"]:
+                return {"ok": False, "error": "Elegí una de las opciones."}
+            fijas[str(n)] = elegida
+            c.execute("UPDATE examen_sesiones SET fijas=? WHERE sesion=?", (json.dumps(fijas, ensure_ascii=False), s["sesion"]))
+    return {"ok": True, "respuesta": fijas[str(n)], "acerto": fijas[str(n)] == preguntas[n]["correcta"],
+            "correcta": preguntas[n]["correcta"]}
+
+
 def fin(b):
     b = b if isinstance(b, dict) else {}
     with closing(cursos.con()) as c, c:
@@ -179,6 +212,7 @@ def fin(b):
         return {"ok": False, "error": "Sesión inválida o vencida. Volvé a empezar la capacitación."}
     preguntas = json.loads(s["preguntas"])
     resp = b.get("respuestas") if isinstance(b.get("respuestas"), dict) else {}
+    resp = {**resp, **json.loads(s["fijas"] or "{}")}          # las de la ruleta «al momento» no se cambian
     correctas, fallas = 0, []
     for i, p in enumerate(preguntas):
         elegida = resp.get(str(i))

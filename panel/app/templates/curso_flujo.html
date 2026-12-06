@@ -16,6 +16,7 @@
     <button type="button" data-nuevo="recurso">➕ 🎬 Video o archivo</button>
     <button type="button" data-nuevo="material">➕ 📖 Material</button>
     <button type="button" data-nuevo="preguntas">➕ 📝 Preguntas</button>
+    <button type="button" data-nuevo="ruleta" title="Preguntas como juego: el chofer gira la ruleta y le toca una pregunta al azar">➕ 🎡 Ruleta</button>
     <span class="separa"></span>
     <label class="en-linea">🔊 Idioma del audio original <input id="idioma-original" maxlength="30" style="width:120px"></label>
   </div>
@@ -80,7 +81,7 @@
 .bloque .t { font-weight:600; font-size:14px; line-height:1.25; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
 .bloque .d { font-size:12px; color:var(--suave); margin-top:auto; }
 .bloque .mini { width:100%; height:52px; border-radius:6px; background:#000 center/cover no-repeat; display:grid; place-items:center; color:#fff; font-size:22px; }
-.bloque.recurso { --c:#2e6bd9; } .bloque.material { --c:#12a150; } .bloque.preguntas { --c:#f79009; }
+.bloque.recurso { --c:#2e6bd9; } .bloque.material { --c:#12a150; } .bloque.preguntas { --c:#f79009; } .bloque.preguntas.ruleta { --c:#8b5cf6; }
 .bloque.error { border-color:var(--rojo); }
 .dos-paneles { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:16px; }
 @media (max-width:900px) { .dos-paneles { grid-template-columns:1fr; } }
@@ -116,6 +117,7 @@ let sel = null, sucio = false;
 const duracion = {};                      // id de recurso -> segundos (se lee del archivo)
 const ICONO = { video: "🎬", youtube: "▶️", documento: "📄", imagen: "🖼️", link: "🔗", audio: "🎧" };
 const TIPO_TXT = { recurso: "Video o archivo", material: "Material", preguntas: "Preguntas" };
+const tipoTxt = (p) => p.tipo === "preguntas" && p.ruleta ? "Ruleta de preguntas" : TIPO_TXT[p.tipo];
 const nuevoId = () => "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
 const rec = (id) => recursos.find((r) => r.id === id);
 const mmss = (s) => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min` : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
@@ -157,6 +159,7 @@ function problema(p) {
 }
 function miniatura(p) {
   const r = p.tipo === "recurso" && rec(p.recurso);
+  if (p.tipo === "preguntas" && p.ruleta) return `<div class="mini" style="background:conic-gradient(#ef4444 0 60deg,#f59e0b 0 120deg,#22c55e 0 180deg,#3b82f6 0 240deg,#8b5cf6 0 300deg,#ec4899 0)">🎡</div>`;
   if (!r) return `<div class="mini" style="background:var(--${p.tipo === "material" ? "verde" : p.tipo === "preguntas" ? "ambar" : "borde"})">${p.tipo === "material" ? "📖" : p.tipo === "preguntas" ? "📝" : "?"}</div>`;
   if (r.tipo === "youtube") return `<div class="mini" style="background-image:url(https://i.ytimg.com/vi/${esc(r.youtube)}/mqdefault.jpg)"></div>`;
   if (r.tipo === "imagen") return `<div class="mini" style="background-image:url('/recursos/${esc(r.archivo)}')"></div>`;
@@ -172,10 +175,10 @@ function pintar() {
   flujo.forEach((p, i) => {
     const s = segundosDe(p), ancho = Math.round(Math.min(300, 150 + s / 4));
     partes.push(`<div class="flecha" data-antes="${i}"></div>`);
-    partes.push(`<div class="bloque ${p.tipo}${sel === p.id ? " sel" : ""}${problema(p) ? " error" : ""}" draggable="true" data-id="${p.id}" style="width:${ancho}px"
-      title="${esc(TIPO_TXT[p.tipo])}">
-      <span class="n">${i + 1}. ${esc(TIPO_TXT[p.tipo])}</span>${miniatura(p)}
-      <span class="t">${esc(p.titulo || (rec(p.recurso) || {}).titulo || TIPO_TXT[p.tipo])}</span>
+    partes.push(`<div class="bloque ${p.tipo}${p.ruleta ? " ruleta" : ""}${sel === p.id ? " sel" : ""}${problema(p) ? " error" : ""}" draggable="true" data-id="${p.id}" style="width:${ancho}px"
+      title="${esc(tipoTxt(p))}">
+      <span class="n">${i + 1}. ${esc(tipoTxt(p))}</span>${miniatura(p)}
+      <span class="t">${esc(p.titulo || (rec(p.recurso) || {}).titulo || tipoTxt(p))}</span>
       <span class="d">${problema(p) ? "⚠ " + esc(problema(p)) : "⏱ " + esc(avanceTxt(p))}</span></div>`);
   });
   partes.push(`<div class="flecha" data-antes="${flujo.length}"></div><div class="nodo">🏁<br>Fin</div>`);
@@ -214,13 +217,15 @@ $("linea").addEventListener("click", (e) => { const b = e.target.closest(".bloqu
 
 // --------------------------------------------------------------- agregar pasos
 function agregar(tipo, extra = {}) {
+  if (tipo === "ruleta") { tipo = "preguntas"; extra = { ...extra, ruleta: true, al_momento: true }; }
   const p = { id: nuevoId(), tipo, titulo: "", avance: "libre", segundos: 0, ...extra };
   if (tipo === "recurso" && !p.recurso) {
     const libre = recursos.find((r) => !flujo.some((x) => x.recurso === r.id)) || recursos[0];
     if (libre) { p.recurso = libre.id; p.avance = libre.tipo === "video" ? "fin_video" : "libre"; }
   }
   if (tipo === "material") { p.titulo = "Material"; p.texto = "# Título\n- Primer punto\n- Segundo punto"; p.avance = "minimo"; p.segundos = 60; }
-  if (tipo === "preguntas") { p.titulo = "Preguntas"; p.modo = "azar"; p.cantidad = Math.max(1, Math.min(3, disponibles(p).length)); p.ids = []; }
+  if (tipo === "preguntas") { p.titulo = p.ruleta ? "Ruleta de preguntas" : "Preguntas"; p.modo = "azar";
+    p.cantidad = Math.max(1, Math.min(p.ruleta ? 6 : 3, disponibles(p).length)); p.ids = []; }
   const i = sel ? flujo.findIndex((x) => x.id === sel) + 1 : flujo.length;
   flujo.splice(i || flujo.length, 0, p);
   marcarSucio(); elegir(p.id);
@@ -241,8 +246,8 @@ function pintarInspector() {
   const p = flujo.find((x) => x.id === sel), box = $("inspector");
   if (!p) { box.innerHTML = '<p class="suave">Elegí un paso de la línea para editarlo.</p>'; return; }
   const i = flujo.indexOf(p), r = rec(p.recurso);
-  let h = `<h2 style="margin-top:0">Paso ${i + 1}: ${esc(TIPO_TXT[p.tipo])}</h2>
-    <label>Título que ve el chofer<input id="i-titulo" maxlength="120" value="${esc(p.titulo)}" placeholder="${esc(r ? r.titulo : TIPO_TXT[p.tipo])}"></label>`;
+  let h = `<h2 style="margin-top:0">Paso ${i + 1}: ${esc(tipoTxt(p))}</h2>
+    <label>Título que ve el chofer<input id="i-titulo" maxlength="120" value="${esc(p.titulo)}" placeholder="${esc(r ? r.titulo : tipoTxt(p))}"></label>`;
   if (p.tipo === "recurso") {
     h += `<label>Qué muestra<select id="i-recurso"><option value="">— elegí —</option>${recursos.map((x) =>
       `<option value="${x.id}" ${x.id === p.recurso ? "selected" : ""}>${ICONO[x.tipo]} ${esc(x.titulo)}</option>`).join("")}</select></label>`;
@@ -267,6 +272,11 @@ function pintarInspector() {
     const disp = disponibles(p);
     h += `<p class="suave">${DATOS.preguntas_propias ? `El curso tiene ${preguntas.length} preguntas propias.` : `El curso no tiene preguntas propias: usa el banco de la Ley 24.449 (${preguntas.length}).`}
       <a href="${P}/cursos/${SLUG}/preguntas">Editar las preguntas del curso</a>. El chofer pasa al paso siguiente cuando contesta todas; la nota sale de todas las preguntas del flujo.</p>
+      <label class="switch"><input type="checkbox" id="i-ruleta" ${p.ruleta ? "checked" : ""}> 🎡 <b>Mostrar como ruleta</b>
+        <span class="suave">— el chofer gira y le toca una pregunta al azar, hasta contestar todas (cada pregunta es una porción)</span></label>
+      ${p.ruleta ? `<label class="switch"><input type="checkbox" id="i-al-momento" ${p.al_momento !== false ? "checked" : ""}> Mostrarle si acertó apenas contesta
+        <span class="suave">(con la respuesta correcta; la que eligió queda fija, no la puede cambiar)</span></label>
+        ${(p.modo === "elegidas" ? p.ids.length : p.cantidad) > 12 ? '<p class="suave">⚠ Más de 12 porciones se ven chicas en el celular: conviene 6 a 10.</p>' : ""}` : ""}
       <label class="switch"><input type="radio" name="i-modo" value="azar" ${p.modo !== "elegidas" ? "checked" : ""}> Al azar (no se repiten las de otros pasos)</label>
       <label class="switch"><input type="radio" name="i-modo" value="elegidas" ${p.modo === "elegidas" ? "checked" : ""}> Elegir cuáles</label>`;
     if (p.modo === "elegidas") {
@@ -296,6 +306,10 @@ function pintarInspector() {
     if (p.avance === "fin_video" && !(n && ["video", "audio"].includes(n.tipo))) p.avance = "libre";
     marcarSucio(); pintar(); pintarInspector(); };
   if ($("i-texto")) $("i-texto").oninput = cambio((e) => p.texto = e.target.value);
+  if ($("i-ruleta")) $("i-ruleta").onchange = (e) => { p.ruleta = e.target.checked; if (p.ruleta && p.al_momento === undefined) p.al_momento = true;
+    if (!p.titulo || p.titulo === "Preguntas" || p.titulo === "Ruleta de preguntas") p.titulo = p.ruleta ? "Ruleta de preguntas" : "Preguntas";
+    marcarSucio(); pintar(); pintarInspector(); };
+  if ($("i-al-momento")) $("i-al-momento").onchange = (e) => { p.al_momento = e.target.checked; marcarSucio(); };
   document.querySelectorAll('[name="i-modo"]').forEach((x) => x.onchange = () => { p.modo = x.value; p.ids = p.ids || []; marcarSucio(); pintar(); pintarInspector(); });
   if ($("i-cantidad")) $("i-cantidad").oninput = cambio((e) => p.cantidad = Math.max(1, Math.min(50, Number(e.target.value) || 1)));
   if ($("i-lista")) {

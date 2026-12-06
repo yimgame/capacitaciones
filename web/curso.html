@@ -54,6 +54,26 @@ a.boton { display:block; text-align:center; font-weight:600; padding:12px; borde
 .progreso { height:6px; background:var(--borde); border-radius:3px; overflow:hidden; margin:8px 0 14px; } .progreso > div { height:100%; background:var(--acento); width:0; transition:width .3s; }
 .puntos { display:flex; gap:4px; margin-top:6px; } .puntos span { flex:1; height:4px; border-radius:2px; background:var(--borde); } .puntos span.hecho { background:var(--ok); } .puntos span.actual { background:var(--acento); }
 .nav { display:flex; gap:10px; } .nav button { margin-top:14px; } .nav .sec { flex:0 0 34%; background:var(--bg); color:var(--txt); border:1px solid var(--borde); }
+.ruleta { text-align:center; }
+.rueda-caja { position:relative; width:min(330px, 86vw); aspect-ratio:1; margin:6px auto 4px; }
+.rueda-caja svg { width:100%; height:100%; display:block; filter:drop-shadow(0 4px 10px rgba(0,0,0,.25)); }
+#r-rueda { transform-origin:0 0; transform-box:view-box;   /* el viewBox va de -100 a 100: el centro es 0 0 */ transition:transform 4.2s cubic-bezier(.12,.67,.16,1); }
+@media (prefers-reduced-motion: reduce) { #r-rueda { transition-duration:1.2s; } }
+.puntero { position:absolute; left:50%; top:-6px; transform:translateX(-50%); width:0; height:0; z-index:2;
+  border-left:15px solid transparent; border-right:15px solid transparent; border-top:28px solid var(--txt); filter:drop-shadow(0 2px 2px rgba(0,0,0,.35)); }
+button.girar { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:84px; height:84px; margin:0; padding:0; border-radius:50%;
+  border:5px solid var(--panel); font-size:15px; letter-spacing:.5px; box-shadow:0 3px 10px rgba(0,0,0,.3); z-index:2; }
+button.girar:disabled { opacity:1; background:#9aa3b2; }
+.r-marcador { display:flex; justify-content:center; gap:14px; font-size:14px; color:var(--suave); margin:6px 0 2px; }
+.r-pregunta { text-align:left; animation:aparecer .35s ease-out; }
+@keyframes aparecer { from { opacity:0; transform:translateY(8px) scale(.98); } to { opacity:1; transform:none; } }
+.r-opcion { display:block; width:100%; text-align:left; margin:6px 0 0; padding:12px; font-weight:500; background:var(--bg); color:var(--txt); border:2px solid var(--borde); }
+.r-opcion:hover:not(:disabled) { border-color:var(--acento); }
+.r-opcion:disabled { opacity:1; cursor:default; }
+.r-opcion.bien { border-color:var(--ok); background:color-mix(in srgb, var(--ok) 14%, var(--bg)); }
+.r-opcion.mal { border-color:var(--mal); background:color-mix(in srgb, var(--mal) 12%, var(--bg)); }
+.r-opcion.elegida { border-color:var(--acento); background:color-mix(in srgb, var(--acento) 12%, var(--bg)); }
+.r-veredicto { font-weight:700; margin:10px 0 0; font-size:17px; }
 .metricas { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; } .metricas div { background:var(--bg); border-radius:8px; padding:10px; } .metricas b { display:block; font-size:20px; }
 </style>
 </head>
@@ -193,7 +213,7 @@ const TOKEN = leer("chofer_token");
   $("titulo-curso").textContent = CURSO.titulo;
   $("desc-curso").textContent = CURSO.descripcion || "";
   if (!CURSO.mostrar_camara) $("barra-camara").classList.add("invisible");   // ni la imagen ni el indicador
-  if (CURSO.flujo && CURSO.flujo.length) CURSO.examen = CURSO.flujo.some((p) => p.tipo === "preguntas");
+  if (CURSO.flujo && CURSO.flujo.length) CURSO.examen = CURSO.flujo.some((p) => p.tipo === "preguntas");   // (la ruleta también es tipo preguntas)
   if (!CURSO.examen) $("btn-estudio").textContent = "Terminé la capacitación";
   if (TOKEN) {
     document.querySelectorAll("#paso-registro label, #paso-registro input").forEach((x) => x.classList.add("oculto"));
@@ -444,6 +464,7 @@ function verPaso(i, desde = 0) {
   let h = "";
   if (p.tipo === "recurso") h = recursoHtml(p.recurso, "");
   else if (p.tipo === "material") h = `<div class="material">${materialHtml(p.material)}</div>`;
+  else if (p.ruleta) h = ruletaHtml(p);
   else h = preguntasDe(p).map((q, k) => `<div class="pregunta"><p>${k + 1}. ${esc(q.pregunta)}</p>` +
     q.opciones.map((o) => `<label class="opcion"><input type="radio" name="p${q.n}" value="${esc(o)}" ${fl.resp[q.n] === o ? "checked" : ""}> <span>${esc(o)}</span></label>`).join("") +
     `</div>`).join("");
@@ -452,6 +473,7 @@ function verPaso(i, desde = 0) {
   // ¿cuándo se habilita «Siguiente»?
   const sig = $("f-sig"), listo = () => { fl.hecho[p.id] = true; sig.disabled = false; $("f-espera").textContent = ""; };
   sig.disabled = !fl.hecho[p.id];
+  if (p.tipo === "preguntas" && p.ruleta) { $("f-cuerpo").onchange = null; return prepararRuleta(p); }
   if (p.tipo === "preguntas") {
     const faltan = () => preguntasDe(p).filter((q) => fl.resp[q.n] === undefined).length;
     const revisar = () => { const n = faltan(); sig.disabled = n > 0; $("f-espera").textContent = n ? `Te falta responder ${n} pregunta(s).` : ""; };
@@ -477,6 +499,97 @@ function verPaso(i, desde = 0) {
   };
   tic(); fl.timer = setInterval(tic, 500);
 }
+// ----------------------------------------------------------------- ruleta (preguntas como juego)
+// Cada porción es una pregunta del paso (ya vienen al azar del server). Gira, cae en una pendiente y la muestra.
+// «al_momento»: la corrige el server apenas contesta y la respuesta queda fija (examen/responder).
+const COLORES_RULETA = ["#ef4444", "#f59e0b", "#22c55e", "#3b82f6", "#8b5cf6", "#ec4899", "#14b8a6", "#f97316", "#6366f1", "#84cc16"];
+const rul = {};             // id del paso -> { giro, actual, acerto: {n: true|false} }
+// porción ya contestada: verde/rojo apagado si se corrigió al momento, gris si no
+const colorHecha = (v) => v === true ? "#4f9a6c" : v === false ? "#b86565" : "#9aa3b2";
+const marcaHecha = (v) => v === true ? "\u2713" : v === false ? "\u2717" : "\u2022";
+function estadoRuleta(p) { return rul[p.id] || (rul[p.id] = { giro: 0, actual: null, acerto: {} }); }
+function ruletaHtml(p) {
+  const qs = preguntasDe(p), n = qs.length, a = 360 / n, r = 96, er = estadoRuleta(p);
+  const punto = (g) => [Math.sin(g * Math.PI / 180) * r, -Math.cos(g * Math.PI / 180) * r];
+  const porciones = qs.map((q, k) => {
+    const [x1, y1] = punto(k * a), [x2, y2] = punto((k + 1) * a), hecha = fl.resp[q.n] !== undefined;
+    const color = hecha ? colorHecha(er.acerto[q.n]) : COLORES_RULETA[k % COLORES_RULETA.length];
+    const forma = n === 1 ? `<circle data-q="${q.n}" r="${r}" fill="${color}"/>` : `<path data-q="${q.n}" d="M0 0 L${x1.toFixed(2)} ${y1.toFixed(2)} A${r} ${r} 0 ${a > 180 ? 1 : 0} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z" fill="${color}" stroke="#fff" stroke-width="1.5"/>`;
+    const marca = hecha ? marcaHecha(er.acerto[q.n]) : String(k + 1);
+    const g = (k + 0.5) * a, [tx, ty] = [Math.sin(g * Math.PI / 180) * r * 0.68, -Math.cos(g * Math.PI / 180) * r * 0.68];
+    return forma + `<text data-q="${q.n}" font-family="system-ui, sans-serif" x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" fill="#fff" font-size="${n > 10 ? 11 : 15}" font-weight="700" text-anchor="middle"
+      dominant-baseline="central" transform="rotate(${g.toFixed(1)} ${tx.toFixed(1)} ${ty.toFixed(1)})">${marca}</text>`;
+  }).join("");
+  return `<div class="ruleta"><div class="rueda-caja"><div class="puntero"></div>
+      <svg viewBox="-100 -100 200 200" aria-label="Ruleta de preguntas"><circle r="99" fill="var(--panel)" stroke="var(--borde)" stroke-width="2"/>
+        <g id="r-rueda" style="transform:rotate(${er.giro}deg)">${porciones}</g></svg>
+      <button class="girar" id="r-girar" type="button">GIRAR</button></div>
+    <div class="r-marcador" id="r-marcador"></div><div id="r-pregunta"></div></div>`;
+}
+function prepararRuleta(p) {
+  const er = estadoRuleta(p), qs = preguntasDe(p), sig = $("f-sig");
+  const pendientes = () => qs.filter((q) => fl.resp[q.n] === undefined);
+  const marcador = () => {
+    const hechas = qs.length - pendientes().length, bien = Object.values(er.acerto).filter((x) => x).length;
+    $("r-marcador").innerHTML = `<span>🎯 ${hechas} de ${qs.length}</span>` + (p.al_momento && hechas ? `<span>✅ ${bien} bien</span><span>❌ ${hechas - bien} mal</span>` : "");
+    const listo = !pendientes().length;
+    sig.disabled = !listo; if (listo) fl.hecho[p.id] = true;
+    $("r-girar").disabled = listo || er.actual !== null;
+    $("f-espera").textContent = listo ? "🏁 ¡Terminaste la ruleta! Seguí con «" + ($("f-sig").textContent.replace(/[→✔]/g, "").trim()) + "»." :
+      er.actual !== null ? "" : `Tocá GIRAR: te quedan ${pendientes().length} pregunta(s).`;
+  };
+  const mostrarPregunta = (q) => {
+    const fija = fl.resp[q.n], ok = er.acerto[q.n];
+    $("r-pregunta").innerHTML = `<div class="pregunta r-pregunta"><p>🎡 ${esc(q.pregunta)}</p>` +
+      q.opciones.map((o, k) => `<button type="button" class="r-opcion" data-k="${k}">${esc(o)}</button>`).join("") +
+      `<div class="r-veredicto" id="r-veredicto"></div></div>`;
+    const botones = [...document.querySelectorAll(".r-opcion")];
+    const cerrar = (elegida, correcta) => {
+      botones.forEach((b) => { b.disabled = true; const o = q.opciones[b.dataset.k];
+        if (correcta !== undefined) { if (o === correcta) b.classList.add("bien"); else if (o === elegida) b.classList.add("mal"); }
+        else if (o === elegida) b.classList.add("elegida"); });
+      $("r-veredicto").innerHTML = correcta === undefined ? '<span class="suave">Respuesta guardada.</span>' :
+        elegida === correcta ? '<span class="res-ok">✅ ¡Correcto!</span>' : `<span class="res-mal">❌ No era esa.</span> <span class="suave">La correcta está en verde.</span>`;
+    };
+    if (fija !== undefined) { cerrar(fija, p.al_momento ? (ok ? fija : er.correcta?.[q.n]) : undefined); return; }
+    botones.forEach((b) => b.onclick = async () => {
+      const elegida = q.opciones[b.dataset.k];
+      botones.forEach((x) => x.disabled = true);
+      if (p.al_momento) {
+        const { ok: bien, datos } = await post("/responder", { sesion: estado.sesion, n: q.n, respuesta: elegida });
+        if (!bien) { botones.forEach((x) => x.disabled = false); $("r-veredicto").textContent = datos.error || "No se pudo enviar. Probá de nuevo."; return; }
+        fl.resp[q.n] = datos.respuesta; er.acerto[q.n] = datos.acerto; (er.correcta = er.correcta || {})[q.n] = datos.correcta;
+        cerrar(datos.respuesta, datos.correcta);
+      } else { fl.resp[q.n] = elegida; cerrar(elegida); }
+      er.actual = null; repintar(); marcador();
+    });
+  };
+  const repintar = () => {         // las contestadas quedan grises con ✔/✘ (se cambian en el lugar: son elementos SVG)
+    for (const q of qs) {
+      if (fl.resp[q.n] === undefined) continue;
+      document.querySelectorAll(`#r-rueda [data-q="${q.n}"]`).forEach((el) => {
+        if (el.tagName.toLowerCase() === "text") el.textContent = marcaHecha(er.acerto[q.n]);
+        else el.setAttribute("fill", colorHecha(er.acerto[q.n]));
+      });
+    }
+  };
+  $("r-girar").onclick = () => {
+    const libres = pendientes(); if (!libres.length || er.actual !== null) return;
+    const q = libres[Math.floor(Math.random() * libres.length)], k = qs.indexOf(q), a = 360 / qs.length;
+    const centro = (k + 0.5) * a, desvio = (Math.random() - 0.5) * a * 0.6;
+    const base = er.giro - (er.giro % 360);           // vueltas enteras ya dadas
+    er.giro = base + 360 * 5 + ((360 - centro - desvio) % 360 + 360) % 360;
+    er.actual = q.n; $("r-girar").disabled = true; $("r-pregunta").innerHTML = ""; $("f-espera").textContent = "Girando…";
+    const g = $("r-rueda"); let hecho = false;
+    const fin = () => { if (hecho) return; hecho = true; $("f-espera").textContent = ""; mostrarPregunta(q);
+      $("r-pregunta").scrollIntoView({ behavior: "smooth", block: "nearest" }); };
+    g.addEventListener("transitionend", fin, { once: true }); setTimeout(fin, 4600);
+    requestAnimationFrame(() => { g.style.transform = `rotate(${er.giro}deg)`; });
+  };
+  if (er.actual !== null) mostrarPregunta(qs.find((x) => x.n === er.actual));     // volvió al paso con una pregunta abierta
+  marcador();
+}
+
 // video: sin adelantar (si el paso pide verlo entero) y con el audio del idioma elegido
 function prepararMedio(m, p, desde) {
   const r = p.recurso, entero = p.avance === "fin_video" && !fl.hecho[p.id];

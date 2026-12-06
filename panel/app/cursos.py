@@ -400,7 +400,7 @@ def publico(curso):
     recursos = {v["id"]: v for v in curso.get("videos", [])}
     flujo = []
     for p in curso.get("flujo") or []:
-        paso = {k: p[k] for k in ("id", "tipo", "titulo", "avance", "segundos") if k in p}
+        paso = {k: p[k] for k in ("id", "tipo", "titulo", "avance", "segundos", "ruleta", "al_momento") if k in p}
         if p["tipo"] == "recurso":
             if p.get("recurso") not in recursos:
                 continue
@@ -423,6 +423,7 @@ def publico(curso):
 
 # ------------------------------------------------------------------ flujo del curso (línea de tiempo)
 # Cada paso: {"id", "tipo": recurso|material|preguntas, "titulo", "avance", "segundos",
+#             "ruleta": true + "al_momento": true|false (tipo preguntas mostrado como ruleta),
 #             "recurso": id de curso.videos (tipo recurso), "texto": material como texto (tipo material),
 #             "modo": azar|elegidas, "cantidad": N, "ids": [ids de preguntas] (tipo preguntas)}
 # avance: libre (hasta que hace clic en Siguiente) | minimo (Siguiente se habilita a los N s) |
@@ -487,7 +488,11 @@ def limpiar_flujo(lista, curso):
                 except (TypeError, ValueError):
                     paso["cantidad"] = 5
             avance = "libre"                       # las preguntas avanzan cuando contestó todas
-            paso["titulo"] = paso["titulo"] or "Preguntas"
+            # 2026-12-06: la ruleta es otra forma de mostrar las mismas preguntas (juego: gira y le toca una)
+            if p.get("ruleta"):
+                paso["ruleta"] = True
+                paso["al_momento"] = p.get("al_momento", True) is not False   # ve si acertó apenas contesta
+            paso["titulo"] = paso["titulo"] or ("Ruleta de preguntas" if paso.get("ruleta") else "Preguntas")
         if avance in ("minimo", "auto") and not segundos:
             avance = "libre"
         paso.update(avance=avance, segundos=segundos if avance in ("minimo", "auto") else 0)
