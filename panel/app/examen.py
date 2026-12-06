@@ -304,5 +304,16 @@ def para_ver(r):
 
 def resultados():
     with closing(cursos.con()) as c:
-        # los intentos de prueba (desde el panel) no cuentan en estadísticas, cumplimiento ni avance
-        return [dict(r) for r in c.execute("SELECT * FROM resultados WHERE COALESCE(prueba, 0)=0 ORDER BY fecha")]
+        # los intentos de prueba (prueba=1) SÍ entran: en desarrollo se prueba todo, estadísticas incluidas.
+        # Para limpiarlos: borrar_pruebas() (borra solo los marcados como prueba).
+        return [dict(r) for r in c.execute("SELECT * FROM resultados ORDER BY fecha")]
+
+
+def borrar_pruebas(curso=None):
+    """Borra los resultados de prueba (tilde «Prueba» de la página del curso). Devuelve cuántos borró."""
+    with closing(cursos.con()) as c, c:
+        q, args = "DELETE FROM resultados WHERE prueba=1", []
+        if curso:
+            q += " AND curso=?"
+            args.append(curso)
+        return c.execute(q, args).rowcount
