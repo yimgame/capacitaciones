@@ -243,6 +243,32 @@ def _usuarios_pagina(req, u, nuevo=None, error=None):
         "transportes": padron.transportes(solo_activos=True)}, status_code=400 if error else 200)
 
 
+def _config(req, u, msg=None, error=None, status=200):
+    return plantillas.TemplateResponse(req, "config.html", {"u": u, "ia": ia.estado(), "msg": msg, "error": error}, status_code=status)
+
+
+@app.get(PREFIJO + "/config", response_class=HTMLResponse)
+def config(req: Request):
+    return _config(req, _requiere(req, "usuarios"))
+
+
+@app.post(PREFIJO + "/config", response_class=HTMLResponse)
+async def config_guardar(req: Request, accion: str = Form(...), clave: str = Form("")):
+    _mismo_origen(req)
+    u = _requiere(req, "usuarios")
+    try:
+        if accion == "clave_ia":
+            await run_in_threadpool(ia.guardar_clave, clave, u["usuario"])
+            return _config(req, u, msg="✔ Clave nueva probada y guardada. Ya la está usando (sin reiniciar).")
+        if accion == "probar_ia":
+            ok = await run_in_threadpool(ia.probar)
+            return _config(req, u, msg="✔ La IA respondió bien con la clave actual." if ok else None,
+                           error=None if ok else "✖ La IA no respondió con la clave actual (vencida, límite del día o Google caído).")
+    except ValueError as e:
+        return _config(req, u, error=str(e), status=400)
+    return _config(req, u)
+
+
 @app.get(PREFIJO + "/usuarios", response_class=HTMLResponse)
 def usuarios(req: Request):
     return _usuarios_pagina(req, _requiere(req, "usuarios"))

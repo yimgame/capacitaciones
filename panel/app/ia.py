@@ -61,15 +61,16 @@ def iniciar():
             revisado_por TEXT, PRIMARY KEY (curso, categoria, palabra))""")
 
 
-def _gemini(texto, timeout=15):
+def _gemini(texto, timeout=15, con_clave=None):
     """Manda un pedido que contesta JSON. Devuelve el JSON o None (sin clave, caída, límite, respuesta rara)."""
-    if not disponible():
+    k = con_clave or clave()
+    if not k:
         return None
     cuerpo = {"contents": [{"parts": [{"text": texto}]}],
               "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}}
     for modelo in MODELOS:
         try:
-            r = httpx.post(URL.format(modelo), headers={"x-goog-api-key": clave()}, json=cuerpo, timeout=timeout)
+            r = httpx.post(URL.format(modelo), headers={"x-goog-api-key": k}, json=cuerpo, timeout=timeout)
             if r.status_code != 200:
                 continue                      # 404 modelo retirado, 429 límite, 503 mucha demanda: probar el otro
             partes = r.json()["candidates"][0]["content"]["parts"]
@@ -77,6 +78,43 @@ def _gemini(texto, timeout=15):
         except Exception:
             continue
     return None
+
+
+# ------------------------------------------------------------------ renovar la clave desde el panel (admin)
+def estado():
+    """Para la página de configuración: nunca devuelve la clave, solo si hay, de dónde sale y sus últimos 4."""
+    ruta, k = os.environ.get("GEMINI_API_KEY_FILE", ""), clave()
+    origen = "archivo" if ruta and os.path.exists(ruta) and k else "variable" if k else ""
+    with closing(cursos.con()) as c:
+        c.execute("CREATE TABLE IF NOT EXISTS config_eventos (fecha TEXT, usuario TEXT, accion TEXT)")
+        ultimo = c.execute("SELECT fecha, usuario FROM config_eventos WHERE accion='clave_ia' ORDER BY fecha DESC LIMIT 1").fetchone()
+    return {"configurada": bool(k), "origen": origen, "final": k[-4:] if len(k) > 8 else "", "editable": bool(ruta),
+            "modelos": MODELOS, "ultimo": dict(ultimo) if ultimo else None}
+
+
+def probar(k=None):
+    return isinstance(_gemini('Respondé solo este JSON: {"ok": true}', timeout=20, con_clave=k), dict)
+
+
+def guardar_clave(nueva, usuario):
+    """Prueba la clave nueva con una consulta real y, si anda, reemplaza el archivo (escritura atómica, 0600).
+    Si no anda, no toca nada: sigue la anterior."""
+    nueva = (nueva or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9._\-]{20,200}", nueva):
+        raise ValueError("Eso no parece una clave de Gemini (copiala entera, sin espacios).")
+    ruta = os.environ.get("GEMINI_API_KEY_FILE", "")
+    if not ruta:
+        raise ValueError("Este panel no tiene configurado el archivo de la clave (GEMINI_API_KEY_FILE).")
+    if not probar(nueva):
+        raise ValueError("Google no aceptó esa clave (o no contestó). No se cambió nada: sigue la anterior.")
+    tmp = ruta + ".nueva"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(nueva)
+    os.replace(tmp, ruta)
+    with closing(cursos.con()) as c, c:
+        c.execute("CREATE TABLE IF NOT EXISTS config_eventos (fecha TEXT, usuario TEXT, accion TEXT)")
+        c.execute("INSERT INTO config_eventos VALUES (datetime('now'), ?, 'clave_ia')", (usuario,))
 
 
 def _cupo(sesion, n):

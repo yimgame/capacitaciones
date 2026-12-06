@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block titulo %}Configuración · Panel de capacitación{% endblock %}
+{% block contenido %}
+<div class="tarjeta">
+  <h1>⚙️ Configuración</h1>
+  {% if msg %}<p class="ok">{{ msg }}</p>{% endif %}
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+  <h2>🤖 IA (Gemini de Google)</h2>
+  <p class="suave">La usan el tutti frutti (valida las respuestas que no están en la lista) y «✨ Sugerir con IA» del editor de juegos.
+    A Google solo le llegan palabras sueltas, nunca datos de los choferes.</p>
+  <table style="max-width:640px">
+    <tr><th>Estado</th><td>{% if ia.configurada %}🟢 Configurada{% else %}⚪ Sin clave: lo que no está en la lista queda «en revisión»{% endif %}</td></tr>
+    {% if ia.configurada %}<tr><th>Clave</th><td><code>••••••••{{ ia.final }}</code> <span class="suave">(solo se muestran los últimos 4 caracteres)</span></td></tr>{% endif %}
+    <tr><th>Dónde está</th><td>{{ {'archivo': 'Archivo seguro del servidor (fuera del NAS y del repositorio)', 'variable': 'Variable del stack'}.get(ia.origen, '—') }}</td></tr>
+    <tr><th>Modelo</th><td>{{ ia.modelos|join(' → ') }}</td></tr>
+    {% if ia.ultimo %}<tr><th>Último cambio</th><td>{{ ia.ultimo.fecha }} UTC · {{ ia.ultimo.usuario }}</td></tr>{% endif %}
+  </table>
+  {% if ia.configurada %}
+  <form method="post" style="margin-top:10px"><button name="accion" value="probar_ia" class="chico">🔌 Probar la clave actual</button></form>
+  {% endif %}
+
+  {% if ia.editable %}
+  <h3 style="margin-top:22px">Renovar la clave</h3>
+  <ol class="suave">
+    <li>Entrá a <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> con la cuenta de Google.</li>
+    <li><b>Create API key</b> (o copiá una que ya tengas) y pegala acá abajo.</li>
+    <li>Al guardar, el panel la <b>prueba con Google</b>: si no anda no cambia nada y sigue la anterior. Si anda, la empieza a usar al instante (sin reiniciar).</li>
+    <li>Después podés borrar la vieja en AI Studio.</li>
+  </ol>
+  <form method="post" class="fila-form" autocomplete="off">
+    <input type="hidden" name="accion" value="clave_ia">
+    <label style="flex:1">Clave nueva<input type="password" name="clave" required minlength="20" autocomplete="new-password" spellcheck="false" placeholder="Pegá la clave de Gemini"></label>
+    <button class="primario">💾 Probar y guardar</button>
+  </form>
+  {% else %}
+  <p class="suave">La clave está en una variable del stack: para cambiarla hay que editar el stack en Portainer.</p>
+  {% endif %}
+</div>
+{% endblock %}
