@@ -7,7 +7,7 @@
 - Editor: «✨ Sugerir con IA» arma el contenido de un juego a partir de un tema.
 
 A Google solo le llega la categoría, la letra y las palabras (nunca nombre, DNI ni nada del chofer).
-La clave va en la variable GEMINI_API_KEY del stack (nunca en el repo). Modelo: GEMINI_MODEL o el alias
+La clave va en un archivo del LXC 101 montado en el container (GEMINI_API_KEY_FILE), nunca en el repo ni en el NAS. Modelo: GEMINI_MODEL o el alias
 «gemini-flash-lite-latest» (los modelos con número se retiran; el alias apunta siempre al último).
 """
 import json
@@ -31,6 +31,15 @@ _por_sesion, _dia, _lock = {}, {"fecha": "", "n": 0}, threading.Lock()
 
 
 def clave():
+    """La clave sale de un archivo montado (GEMINI_API_KEY_FILE, fuera del NAS y de Samba) y se relee en cada uso:
+    para cambiarla alcanza con reemplazar el archivo, sin reiniciar. Si no hay archivo, la variable GEMINI_API_KEY."""
+    ruta = os.environ.get("GEMINI_API_KEY_FILE", "")
+    if ruta:
+        try:
+            with open(ruta) as f:
+                return f.read().strip()
+        except OSError:
+            pass
     return os.environ.get("GEMINI_API_KEY", "").strip()
 
 
