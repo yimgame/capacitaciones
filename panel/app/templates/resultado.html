@@ -35,6 +35,10 @@
         {% else %}<div class="suave">(intento anterior al 25/11/2026: no se guardó qué respondió)</div>{% endif %}</div>
     {% endfor %}
   {% elif r.examen %}<p class="res-ok">Todas las respuestas correctas.</p>{% endif %}
+  {% if r.juegos %}
+    <h3>🎮 Juegos <span class="suave" style="font-weight:400">(de práctica, no cuentan para la nota)</span></h3>
+    <div class="metricas">{% for j in r.juegos.values() %}<div><b>{{ j.puntos }} / {{ j.maximo }}</b>{{ j.titulo or j.juego }}</div>{% endfor %}</div>
+  {% endif %}
   <p class="suave" style="font-size:12px">Dispositivo: {{ r.dispositivo }}</p>
 </section>
 

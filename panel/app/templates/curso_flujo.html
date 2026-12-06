@@ -16,6 +16,7 @@
     <button type="button" data-nuevo="recurso">➕ 🎬 Video o archivo</button>
     <button type="button" data-nuevo="material">➕ 📖 Material</button>
     <button type="button" data-nuevo="preguntas">➕ 📝 Preguntas</button>
+    <button type="button" data-nuevo="juego" title="Ahorcado, sopa de letras, ordenar la frase o tutti frutti (de práctica: no cuentan para la nota)">➕ 🎮 Juego</button>
     <button type="button" data-nuevo="ruleta" title="Preguntas como juego: el chofer gira la ruleta y le toca una pregunta al azar">➕ 🎡 Ruleta</button>
     <span class="separa"></span>
     <label class="en-linea">🔊 Idioma del audio original <input id="idioma-original" maxlength="30" style="width:120px"></label>
@@ -81,7 +82,7 @@
 .bloque .t { font-weight:600; font-size:14px; line-height:1.25; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
 .bloque .d { font-size:12px; color:var(--suave); margin-top:auto; }
 .bloque .mini { width:100%; height:52px; border-radius:6px; background:#000 center/cover no-repeat; display:grid; place-items:center; color:#fff; font-size:22px; }
-.bloque.recurso { --c:#2e6bd9; } .bloque.material { --c:#12a150; } .bloque.preguntas { --c:#f79009; } .bloque.preguntas.ruleta { --c:#8b5cf6; }
+.bloque.recurso { --c:#2e6bd9; } .bloque.material { --c:#12a150; } .bloque.preguntas { --c:#f79009; } .bloque.preguntas.ruleta { --c:#8b5cf6; } .bloque.juego { --c:#0d9488; }
 .bloque.error { border-color:var(--rojo); }
 .dos-paneles { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:16px; }
 @media (max-width:900px) { .dos-paneles { grid-template-columns:1fr; } }
@@ -116,8 +117,16 @@ let recursos = DATOS.recursos, preguntas = DATOS.preguntas;
 let sel = null, sucio = false;
 const duracion = {};                      // id de recurso -> segundos (se lee del archivo)
 const ICONO = { video: "🎬", youtube: "▶️", documento: "📄", imagen: "🖼️", link: "🔗", audio: "🎧" };
-const TIPO_TXT = { recurso: "Video o archivo", material: "Material", preguntas: "Preguntas" };
-const tipoTxt = (p) => p.tipo === "preguntas" && p.ruleta ? "Ruleta de preguntas" : TIPO_TXT[p.tipo];
+const TIPO_TXT = { recurso: "Video o archivo", material: "Material", preguntas: "Preguntas", juego: "Juego" };
+const ICONO_JUEGO = { ahorcado: "🔤", sopa: "🔎", ordenar: "🧩", tutifruti: "🍓" };
+const AYUDA_JUEGO = {
+  ahorcado: "Una palabra por línea y, si querés, una pista después de una barra: <code>SEMAFORO | Regula el tránsito con luces</code>. Sin tildes no hace falta: se juega sin tildes.",
+  sopa: "Una palabra por línea (de 3 a 12 letras, sin espacios; hasta 12 palabras). La sopa se arma sola y cambia cada vez.",
+  ordenar: "Una frase por línea (de 3 a 16 palabras). El chofer recibe las palabras mezcladas y tiene que armarla; tiene 3 intentos.",
+  tutifruti: "Una categoría por línea con las respuestas que valen, separadas por coma: <code>Parte del vehículo: capot, baúl, freno…</code> Cuantas más respuestas, mejor: cada ronda sale una letra al azar entre las que tienen respuestas en al menos la mitad de las categorías. Acepta singular y plural y no le importan las tildes.",
+};
+const tipoTxt = (p) => p.tipo === "preguntas" && p.ruleta ? "Ruleta de preguntas" : p.tipo === "preguntas" && p.contrarreloj ? "Trivia contrarreloj"
+  : p.tipo === "juego" ? (DATOS.juegos[p.juego] || "Juego") : TIPO_TXT[p.tipo];
 const nuevoId = () => "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
 const rec = (id) => recursos.find((r) => r.id === id);
 const mmss = (s) => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min` : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
@@ -139,7 +148,8 @@ function leerDuracion(r) {
 
 // --------------------------------------------------------------- texto de cada bloque
 function avanceTxt(p) {
-  if (p.tipo === "preguntas") return "hasta contestar todas";
+  if (p.tipo === "preguntas") return p.contrarreloj ? `${p.contrarreloj} s por pregunta` : "hasta contestar todas";
+  if (p.tipo === "juego") return "hasta terminar el juego";
   if (p.avance === "fin_video") { const d = duracion[p.recurso]; return "hasta que termina" + (d ? ` (${mmss(d)})` : ""); }
   if (p.avance === "minimo") return `mín. ${mmss(p.segundos)} → Siguiente`;
   if (p.avance === "auto") return `pasa solo a los ${mmss(p.segundos)}`;
@@ -147,18 +157,21 @@ function avanceTxt(p) {
 }
 function segundosDe(p) {
   if (p.avance === "fin_video") return duracion[p.recurso] || 0;
-  if (p.tipo === "preguntas") return (p.modo === "elegidas" ? p.ids.length : p.cantidad) * 20;
+  if (p.tipo === "preguntas") return (p.modo === "elegidas" ? p.ids.length : p.cantidad) * (p.contrarreloj || 20);
+  if (p.tipo === "juego") return p.juego === "tutifruti" ? (p.rondas || 3) * ((p.segundos_ronda || 90) + 20) : (p.cuantas || 3) * 45 || 120;
   return p.segundos || 0;
 }
 function problema(p) {
   if (p.tipo === "recurso" && !rec(p.recurso)) return "Elegí el video o archivo";
   if (p.tipo === "material" && !(p.texto || "").trim()) return "Escribí el material";
+  if (p.tipo === "juego" && !(p.texto || "").trim()) return "Escribí el contenido del juego";
   if (p.tipo === "preguntas" && p.modo === "elegidas" && !p.ids.length) return "Marcá las preguntas";
   if (["minimo", "auto"].includes(p.avance) && !(p.segundos > 0)) return "Poné el tiempo";
   return "";
 }
 function miniatura(p) {
   const r = p.tipo === "recurso" && rec(p.recurso);
+  if (p.tipo === "juego") return `<div class="mini" style="background:linear-gradient(135deg,#0d9488,#22c55e)">${ICONO_JUEGO[p.juego] || "🎮"}</div>`;
   if (p.tipo === "preguntas" && p.ruleta) return `<div class="mini" style="background:conic-gradient(#ef4444 0 60deg,#f59e0b 0 120deg,#22c55e 0 180deg,#3b82f6 0 240deg,#8b5cf6 0 300deg,#ec4899 0)">🎡</div>`;
   if (!r) return `<div class="mini" style="background:var(--${p.tipo === "material" ? "verde" : p.tipo === "preguntas" ? "ambar" : "borde"})">${p.tipo === "material" ? "📖" : p.tipo === "preguntas" ? "📝" : "?"}</div>`;
   if (r.tipo === "youtube") return `<div class="mini" style="background-image:url(https://i.ytimg.com/vi/${esc(r.youtube)}/mqdefault.jpg)"></div>`;
@@ -218,6 +231,7 @@ $("linea").addEventListener("click", (e) => { const b = e.target.closest(".bloqu
 // --------------------------------------------------------------- agregar pasos
 function agregar(tipo, extra = {}) {
   if (tipo === "ruleta") { tipo = "preguntas"; extra = { ...extra, ruleta: true, al_momento: true }; }
+  if (tipo === "juego") extra = { juego: "ahorcado", texto: DATOS.ejemplos.ahorcado, cuantas: 3, titulo: DATOS.juegos.ahorcado, ...extra };
   const p = { id: nuevoId(), tipo, titulo: "", avance: "libre", segundos: 0, ...extra };
   if (tipo === "recurso" && !p.recurso) {
     const libre = recursos.find((r) => !flujo.some((x) => x.recurso === r.id)) || recursos[0];
@@ -268,6 +282,16 @@ function pintarInspector() {
     h += `<label>Material <span class="suave">(una línea con <code>#</code> es un título; cada línea de abajo, un punto. Links: <code>[texto](https://…)</code>)</span>
       <textarea id="i-texto" rows="12">${esc(p.texto || "")}</textarea></label>`;
   }
+  if (p.tipo === "juego") {
+    h += `<p class="suave">Juego de práctica: el chofer sigue cuando lo termina; <b>no cuenta para la nota</b> (el puntaje queda en el resultado).</p>
+      <label>Juego<select id="i-juego">${Object.entries(DATOS.juegos).map(([k, v]) => `<option value="${k}" ${p.juego === k ? "selected" : ""}>${ICONO_JUEGO[k]} ${esc(v)}</option>`).join("")}</select></label>
+      <label>Contenido <span class="suave">— ${AYUDA_JUEGO[p.juego]}</span><textarea id="i-texto" rows="10">${esc(p.texto || "")}</textarea></label>`;
+    if (["ahorcado", "ordenar"].includes(p.juego))
+      h += `<label>Cuántas ${p.juego === "ahorcado" ? "palabras" : "frases"} juega (al azar de la lista)<input id="i-cuantas" type="number" min="1" max="20" value="${p.cuantas || 3}" style="max-width:120px"></label>`;
+    if (p.juego === "tutifruti")
+      h += `<div class="fila-form"><label>Rondas (letras)<input id="i-rondas" type="number" min="1" max="10" value="${p.rondas || 3}" style="max-width:110px"></label>
+        <label>Segundos por ronda<input id="i-seg-ronda" type="number" min="20" max="600" value="${p.segundos_ronda || 90}" style="max-width:110px"></label></div>`;
+  }
   if (p.tipo === "preguntas") {
     const disp = disponibles(p);
     h += `<p class="suave">${DATOS.preguntas_propias ? `El curso tiene ${preguntas.length} preguntas propias.` : `El curso no tiene preguntas propias: usa el banco de la Ley 24.449 (${preguntas.length}).`}
@@ -277,6 +301,8 @@ function pintarInspector() {
       ${p.ruleta ? `<label class="switch"><input type="checkbox" id="i-al-momento" ${p.al_momento !== false ? "checked" : ""}> Mostrarle si acertó apenas contesta
         <span class="suave">(con la respuesta correcta; la que eligió queda fija, no la puede cambiar)</span></label>
         ${(p.modo === "elegidas" ? p.ids.length : p.cantidad) > 12 ? '<p class="suave">⚠ Más de 12 porciones se ven chicas en el celular: conviene 6 a 10.</p>' : ""}` : ""}
+      ${p.ruleta ? "" : `<label>⏱ Trivia contrarreloj: segundos por pregunta <span class="suave">(0 = sin tiempo; con tiempo van de a una, con puntos por rapidez y ve al momento si acertó)</span>
+        <input id="i-contra" type="number" min="0" max="120" value="${p.contrarreloj || 0}" style="max-width:120px"></label>`}
       <label class="switch"><input type="radio" name="i-modo" value="azar" ${p.modo !== "elegidas" ? "checked" : ""}> Al azar (no se repiten las de otros pasos)</label>
       <label class="switch"><input type="radio" name="i-modo" value="elegidas" ${p.modo === "elegidas" ? "checked" : ""}> Elegir cuáles</label>`;
     if (p.modo === "elegidas") {
@@ -288,7 +314,7 @@ function pintarInspector() {
     } else {
       h += `<label>Cuántas preguntas<input id="i-cantidad" type="number" min="1" max="50" value="${p.cantidad || 3}" style="max-width:120px"></label>`;
     }
-  } else {
+  } else if (p.tipo !== "juego") {
     const opciones = Object.entries(DATOS.avance).filter(([k]) => k !== "fin_video" || (r && ["video", "audio"].includes(r.tipo)));
     h += `<h3>⏱ Tiempo del paso</h3><div class="fila-form"><label>Cuándo pasa al siguiente<select id="i-avance">${opciones.map(([k, v]) =>
       `<option value="${k}" ${p.avance === k ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
@@ -309,6 +335,15 @@ function pintarInspector() {
   if ($("i-ruleta")) $("i-ruleta").onchange = (e) => { p.ruleta = e.target.checked; if (p.ruleta && p.al_momento === undefined) p.al_momento = true;
     if (!p.titulo || p.titulo === "Preguntas" || p.titulo === "Ruleta de preguntas") p.titulo = p.ruleta ? "Ruleta de preguntas" : "Preguntas";
     marcarSucio(); pintar(); pintarInspector(); };
+  if ($("i-contra")) $("i-contra").oninput = cambio((e) => { const v = Math.max(0, Math.min(120, Number(e.target.value) || 0)); p.contrarreloj = v ? Math.max(5, v) : 0; });
+  if ($("i-juego")) $("i-juego").onchange = (e) => {
+    const antes = p.juego; p.juego = e.target.value;
+    if (!(p.texto || "").trim() || p.texto === DATOS.ejemplos[antes]) p.texto = DATOS.ejemplos[p.juego];
+    if (!p.titulo || p.titulo === DATOS.juegos[antes]) p.titulo = DATOS.juegos[p.juego];
+    marcarSucio(); pintar(); pintarInspector(); };
+  if ($("i-cuantas")) $("i-cuantas").oninput = cambio((e) => p.cuantas = Math.max(1, Math.min(20, Number(e.target.value) || 1)));
+  if ($("i-rondas")) $("i-rondas").oninput = cambio((e) => p.rondas = Math.max(1, Math.min(10, Number(e.target.value) || 1)));
+  if ($("i-seg-ronda")) $("i-seg-ronda").oninput = cambio((e) => p.segundos_ronda = Math.max(20, Math.min(600, Number(e.target.value) || 90)));
   if ($("i-al-momento")) $("i-al-momento").onchange = (e) => { p.al_momento = e.target.checked; marcarSucio(); };
   document.querySelectorAll('[name="i-modo"]').forEach((x) => x.onchange = () => { p.modo = x.value; p.ids = p.ids || []; marcarSucio(); pintar(); pintarInspector(); });
   if ($("i-cantidad")) $("i-cantidad").oninput = cambio((e) => p.cantidad = Math.max(1, Math.min(50, Number(e.target.value) || 1)));

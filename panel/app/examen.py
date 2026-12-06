@@ -189,17 +189,29 @@ def responder(b):
             return {"ok": False, "error": "Pregunta inválida."}
         curso = cursos.obtener(s["curso"]) or {}
         paso = next((x for x in curso.get("flujo") or [] if x["id"] == preguntas[n].get("paso")), None)
-        if not paso or not (paso.get("ruleta") and paso.get("al_momento")):
+        if not paso or not ((paso.get("ruleta") and paso.get("al_momento")) or paso.get("contrarreloj")):
             return {"ok": False, "error": "Esta pregunta no se corrige al momento."}
         fijas = json.loads(s["fijas"] or "{}")
         if str(n) not in fijas:
             elegida = str(b.get("respuesta") or "")[:500]
-            if elegida not in preguntas[n]["opciones"]:
+            if elegida == "" and paso.get("contrarreloj"):
+                elegida = "(se terminó el tiempo)"           # contrarreloj: no llegó a contestar
+            elif elegida not in preguntas[n]["opciones"]:
                 return {"ok": False, "error": "Elegí una de las opciones."}
             fijas[str(n)] = elegida
             c.execute("UPDATE examen_sesiones SET fijas=? WHERE sesion=?", (json.dumps(fijas, ensure_ascii=False), s["sesion"]))
     return {"ok": True, "respuesta": fijas[str(n)], "acerto": fijas[str(n)] == preguntas[n]["correcta"],
             "correcta": preguntas[n]["correcta"]}
+
+
+def _juegos(j):
+    """Puntaje de los juegos del flujo (práctica, no cuenta para la nota): {paso: {juego, titulo, puntos, maximo}}."""
+    salida = {}
+    for k, v in list((j if isinstance(j, dict) else {}).items())[:30]:
+        if isinstance(v, dict):
+            salida[str(k)[:40]] = {"juego": str(v.get("juego") or "")[:20], "titulo": str(v.get("titulo") or "")[:120],
+                                   "puntos": _num(v.get("puntos"), 100000), "maximo": _num(v.get("maximo"), 100000)}
+    return salida
 
 
 def fin(b):
@@ -239,7 +251,7 @@ def fin(b):
         "segundos_sin_atencion": _num(a.get("segundosSinAtencion"), 86400) if camara else None,
         "dispositivo": str(b.get("dispositivo") or "")[:120], "curso_version": s["curso_version"],
         "diploma": None,
-        "detalle": json.dumps({"fallas": fallas, "aprobacion": aprobacion}, ensure_ascii=False),
+        "detalle": json.dumps({"fallas": fallas, "aprobacion": aprobacion, "juegos": _juegos(b.get("juegos"))}, ensure_ascii=False),
     }
     curso = cursos.obtener(s["curso"]) or {}
     if fila["aprobado"] and curso.get("diploma", True):
@@ -280,7 +292,7 @@ def para_ver(r):
             "aprobacion": d.get("aprobacion") or curso.get("aprobacion", cursos.APROBACION),
             "atencion": {"pct": r["atencion_pct"], "distracciones": r["distracciones"], "salidas": r["salidas_pantalla"],
                          "minutos": round((r["segundos_estudio"] or 0) / 60, 1)},
-            "fallas": fallas, "diploma": r.get("diploma") if r["aprobado"] and curso.get("diploma", True) else None,
+            "fallas": fallas, "juegos": d.get("juegos") or {}, "diploma": r.get("diploma") if r["aprobado"] and curso.get("diploma", True) else None,
             "consentimiento": bool(r.get("consentimiento")), "dispositivo": r.get("dispositivo") or ""}
 
 

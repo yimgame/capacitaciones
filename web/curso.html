@@ -172,6 +172,7 @@ button.girar:disabled { opacity:1; background:#9aa3b2; }
 </main>
 
 <script type="module">
+import { montarJuego } from "/juegos.js?v=20261206";
 // ----------------------------------------------------------------- configuración
 // Todo el contenido (material, videos, tiempos, modo de atención) sale del panel: /panel/cursos/<slug>.
 const SLUG = location.pathname.replace(/^\/+|\/+$/g, "").toLowerCase();
@@ -431,7 +432,7 @@ $("btn-estudio").onclick = () => {
 };
 
 // ----------------------------------------------------------------- 3b. flujo (paso por paso)
-const fl = { i: 0, hecho: {}, visto: {}, resp: {}, timer: null, idioma: "" };
+const fl = { i: 0, hecho: {}, visto: {}, resp: {}, timer: null, idioma: "", juegos: {}, limpiar: null };
 function armarFlujo() {
   estado.inicioEstudio = Date.now();
   const idiomas = CURSO.idiomas || [];
@@ -450,6 +451,7 @@ $("f-idioma").onchange = () => {
 function frenarMedios() {
   document.querySelectorAll("#f-cuerpo video, #f-cuerpo audio").forEach((m) => { try { m.pause(); } catch {} });
   clearInterval(fl.timer); fl.timer = null;
+  if (fl.limpiar) { try { fl.limpiar(); } catch {} fl.limpiar = null; }
 }
 const preguntasDe = (p) => estado.preguntas.filter((q) => q.paso === p.id);
 function verPaso(i, desde = 0) {
@@ -460,11 +462,14 @@ function verPaso(i, desde = 0) {
   $("f-titulo").textContent = p.titulo || (p.recurso && p.recurso.titulo) || "";
   $("f-error").textContent = ""; $("f-espera").textContent = "";
   $("f-atras").classList.toggle("oculto", i === 0);
+  $("f-atras").disabled = false;
   $("f-sig").textContent = i === pasos.length - 1 ? (CURSO.examen ? "Enviar y terminar ✔" : "Terminar ✔") : "Siguiente →";
   let h = "";
   if (p.tipo === "recurso") h = recursoHtml(p.recurso, "");
   else if (p.tipo === "material") h = `<div class="material">${materialHtml(p.material)}</div>`;
+  else if (p.tipo === "juego") h = '<div id="f-juego"></div>';
   else if (p.ruleta) h = ruletaHtml(p);
+  else if (p.contrarreloj) h = '<div id="cr"></div>';
   else h = preguntasDe(p).map((q, k) => `<div class="pregunta"><p>${k + 1}. ${esc(q.pregunta)}</p>` +
     q.opciones.map((o) => `<label class="opcion"><input type="radio" name="p${q.n}" value="${esc(o)}" ${fl.resp[q.n] === o ? "checked" : ""}> <span>${esc(o)}</span></label>`).join("") +
     `</div>`).join("");
@@ -474,6 +479,8 @@ function verPaso(i, desde = 0) {
   const sig = $("f-sig"), listo = () => { fl.hecho[p.id] = true; sig.disabled = false; $("f-espera").textContent = ""; };
   sig.disabled = !fl.hecho[p.id];
   if (p.tipo === "preguntas" && p.ruleta) { $("f-cuerpo").onchange = null; return prepararRuleta(p); }
+  if (p.tipo === "preguntas" && p.contrarreloj) { $("f-cuerpo").onchange = null; return prepararContrarreloj(p); }
+  if (p.tipo === "juego") { $("f-cuerpo").onchange = null; return prepararJuego(p); }
   if (p.tipo === "preguntas") {
     const faltan = () => preguntasDe(p).filter((q) => fl.resp[q.n] === undefined).length;
     const revisar = () => { const n = faltan(); sig.disabled = n > 0; $("f-espera").textContent = n ? `Te falta responder ${n} pregunta(s).` : ""; };
@@ -590,6 +597,80 @@ function prepararRuleta(p) {
   marcador();
 }
 
+// ----------------------------------------------------------------- juegos (ahorcado, sopa, ordenar, tutti frutti: web/juegos.js)
+// Son de práctica (no cuentan para la nota); el puntaje viaja con el resultado. Avanza cuando termina el juego.
+function prepararJuego(p) {
+  const sig = $("f-sig"), caja = $("f-juego");
+  const jugar = () => {
+    fl.limpiar = montarJuego(caja, p, (r) => {
+      fl.juegos[p.id] = r; fl.hecho[p.id] = true; sig.disabled = false;
+      $("f-espera").textContent = "🏁 ¡Listo! Seguí con «" + sig.textContent.replace(/[→✔]/g, "").trim() + "».";
+    });
+  };
+  if (fl.hecho[p.id] && fl.juegos[p.id]) {                // volvió a un juego ya jugado
+    const r = fl.juegos[p.id];
+    caja.innerHTML = `<p>Ya lo jugaste: <b>${r.puntos} de ${r.maximo}</b>.</p><button type="button" id="f-rejugar" style="width:auto">🔁 Jugar de nuevo</button>`;
+    $("f-rejugar").onclick = jugar; sig.disabled = false; return;
+  }
+  sig.disabled = true; $("f-espera").textContent = "";
+  jugar();
+}
+
+// ----------------------------------------------------------------- trivia contrarreloj
+// Una pregunta por vez con tiempo; el server la corrige al momento (examen/responder) y la deja fija: cuenta para la nota.
+// Puntos (solo para el juego): 100 por acierto + hasta 100 más por rapidez.
+const crono = {};
+function prepararContrarreloj(p) {
+  const qs = preguntasDe(p), sig = $("f-sig"), caja = $("cr"), seg = p.contrarreloj;
+  const st = crono[p.id] || (crono[p.id] = { puntos: 0, bien: 0, empezo: false });
+  const pendiente = () => qs.find((q) => fl.resp[q.n] === undefined);
+  const guardar = () => { fl.juegos[p.id] = { juego: "contrarreloj", titulo: p.titulo, puntos: st.puntos, maximo: qs.length * 200 }; };
+  const cerrar = () => {
+    fl.hecho[p.id] = true; sig.disabled = false; $("f-atras").disabled = false; guardar();
+    caja.innerHTML = `<div class="r-marcador" style="font-size:17px"><span>⭐ ${st.puntos} puntos</span><span>✅ ${st.bien} de ${qs.length}</span></div>
+      <p class="suave" style="text-align:center">🏁 ¡Terminaste! Seguí con «${esc(sig.textContent.replace(/[→✔]/g, "").trim())}».</p>`;
+  };
+  if (!pendiente()) return cerrar();
+  sig.disabled = true;
+  if (!st.empezo) {
+    caja.innerHTML = `<div style="text-align:center"><p style="font-size:42px;margin:6px 0">⏱️</p>
+      <p><b>${qs.length} preguntas</b>, <b>${seg} segundos</b> para cada una.<br><span class="suave">Cuanto más rápido contestes bien, más puntos. Lo que contestes queda: cuenta para la nota.</span></p>
+      <button type="button" id="cr-empezar">¡Empezar!</button></div>`;
+    $("cr-empezar").onclick = () => { st.empezo = true; pregunta(); };
+    return;
+  }
+  pregunta();
+  function pregunta() {
+    const q = pendiente(); if (!q) return cerrar();
+    const k = qs.indexOf(q), t0 = Date.now(); let listo = false;
+    $("f-atras").disabled = true;                          // en medio de una pregunta no se puede volver atrás
+    caja.innerHTML = `<div class="r-marcador"><span>Pregunta ${k + 1} de ${qs.length}</span><span>⭐ ${st.puntos}</span></div>
+      <div class="progreso" id="cr-t"><div style="width:100%;transition:width .25s linear"></div></div>
+      <div class="pregunta r-pregunta"><p>${esc(q.pregunta)}</p>${q.opciones.map((o, j) =>
+        `<button type="button" class="r-opcion" data-j="${j}">${esc(o)}</button>`).join("")}<div class="r-veredicto" id="cr-v"></div></div>`;
+    const barra = $("cr-t").firstElementChild, botones = [...caja.querySelectorAll(".r-opcion")];
+    fl.timer = setInterval(() => {
+      const falta = seg - (Date.now() - t0) / 1000;
+      barra.style.width = Math.max(0, falta / seg * 100) + "%"; barra.style.background = falta < 5 ? "var(--mal)" : "";
+      if (falta <= 0) responder("");
+    }, 200);
+    botones.forEach((b) => b.onclick = () => responder(q.opciones[b.dataset.j]));
+    async function responder(elegida) {
+      if (listo) return; listo = true; clearInterval(fl.timer); fl.timer = null;
+      botones.forEach((b) => b.disabled = true);
+      const resto = Math.max(0, seg - (Date.now() - t0) / 1000);
+      const { ok, datos } = await post("/responder", { sesion: estado.sesion, n: q.n, respuesta: elegida });
+      if (!ok) { $("cr-v").textContent = datos.error || "No se pudo enviar."; listo = false; botones.forEach((b) => b.disabled = false); return; }
+      fl.resp[q.n] = datos.respuesta;
+      botones.forEach((b) => { const o = q.opciones[b.dataset.j]; if (o === datos.correcta) b.classList.add("bien"); else if (o === datos.respuesta) b.classList.add("mal"); });
+      if (datos.acerto) { const gana = 100 + Math.round(100 * resto / seg); st.puntos += gana; st.bien++; $("cr-v").innerHTML = `<span class="res-ok">✅ ¡Correcto! +${gana}</span>`; }
+      else $("cr-v").innerHTML = `<span class="res-mal">${elegida ? "❌ No era esa." : "⌛ Se terminó el tiempo."}</span> <span class="suave">La correcta está en verde.</span>`;
+      guardar();
+      setTimeout(() => { if ($("cr") === caja && fl.i === CURSO.flujo.indexOf(p)) pregunta(); }, 1800);
+    }
+  }
+}
+
 // video: sin adelantar (si el paso pide verlo entero) y con el audio del idioma elegido
 function prepararMedio(m, p, desde) {
   const r = p.recurso, entero = p.avance === "fin_video" && !fl.hecho[p.id];
@@ -640,7 +721,7 @@ $("btn-examen").onclick = async () => {
   await enviarFin(resp);
 };
 async function enviarFin(resp) {
-  const { ok, datos } = await post("/fin", { sesion: estado.sesion, respuestas: resp, atencion: estado.atencion,
+  const { ok, datos } = await post("/fin", { sesion: estado.sesion, respuestas: resp, atencion: estado.atencion, juegos: fl.juegos,
                                              dispositivo: navigator.userAgent.slice(0, 120) });
   if (!ok && CURSO.flujo && CURSO.flujo.length) { $("f-error").textContent = datos.error || "No se pudo enviar. Probá de nuevo."; return false; }
   if (!ok) {
@@ -666,6 +747,8 @@ function mostrarResultado(r) {
       : `<div class="metricas"><div><b>${Math.round(a.segundos / 60 * 10) / 10} min</b>de estudio</div></div>`) +
     (r.fallas.length ? `<h3>Repasá estas respuestas</h3>` + r.fallas.map((f) => `<div class="falla"><b>${esc(f.pregunta)}</b>` +
       `<div class="res-mal">Tu respuesta: ${esc(f.respuesta)}</div><div class="res-ok">Correcta: ${esc(f.correcta)}</div></div>`).join("") : "") +
+    (Object.keys(fl.juegos).length ? `<h3>🎮 Tus juegos</h3><div class="metricas">` + Object.values(fl.juegos).map((j) =>
+      `<div><b>${j.puntos} / ${j.maximo}</b>${esc(j.titulo || j.juego)}</div>`).join("") + `</div>` : "") +
     (r.diploma ? `<a class="boton" href="/panel/publico/diploma/${esc(r.diploma)}" target="_blank" rel="noopener">🎓 Descargar tu diploma (PDF)</a>` : "") +
     `<p class="suave">Tu resultado quedó registrado.${estado.modo === "camara" ? " La cámara ya está apagada." : ""}</p>` +
     `<p><a href="/">← Volver a las capacitaciones</a></p>`;

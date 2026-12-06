@@ -400,7 +400,10 @@ def publico(curso):
     recursos = {v["id"]: v for v in curso.get("videos", [])}
     flujo = []
     for p in curso.get("flujo") or []:
-        paso = {k: p[k] for k in ("id", "tipo", "titulo", "avance", "segundos", "ruleta", "al_momento") if k in p}
+        paso = {k: p[k] for k in ("id", "tipo", "titulo", "avance", "segundos", "ruleta", "al_momento", "contrarreloj",
+                                  "juego", "cuantas", "rondas", "segundos_ronda") if k in p}
+        if p["tipo"] == "juego":
+            paso["datos"] = parsear_juego(p)[0] or []
         if p["tipo"] == "recurso":
             if p.get("recurso") not in recursos:
                 continue
@@ -424,6 +427,8 @@ def publico(curso):
 # ------------------------------------------------------------------ flujo del curso (línea de tiempo)
 # Cada paso: {"id", "tipo": recurso|material|preguntas, "titulo", "avance", "segundos",
 #             "ruleta": true + "al_momento": true|false (tipo preguntas mostrado como ruleta),
+#             "contrarreloj": segundos por pregunta (tipo preguntas, una por vez con tiempo y puntos),
+#             "juego" + "texto" (+ "cuantas" | "rondas", "segundos_ronda") (tipo juego, ver JUEGOS),
 #             "recurso": id de curso.videos (tipo recurso), "texto": material como texto (tipo material),
 #             "modo": azar|elegidas, "cantidad": N, "ids": [ids de preguntas] (tipo preguntas)}
 # avance: libre (hasta que hace clic en Siguiente) | minimo (Siguiente se habilita a los N s) |
@@ -431,6 +436,62 @@ def publico(curso):
 AVANCE = {"libre": "Hasta que hace clic en «Siguiente»", "minimo": "Tiempo mínimo, después «Siguiente»",
           "auto": "Pasa solo después del tiempo", "fin_video": "Cuando termina el video (sin adelantar)"}
 MAX_PASOS = 60
+
+
+# ------------------------------------------------------------------ juegos del flujo (2026-12-06)
+# Paso {"tipo": "juego", "juego": ahorcado|sopa|ordenar|tutifruti, "texto": contenido, "cuantas", "rondas", "segundos"}.
+# Son de práctica: no cuentan para la nota (las soluciones viajan al navegador); el puntaje queda en el resultado.
+JUEGOS = {"ahorcado": "Ahorcado", "sopa": "Sopa de letras", "ordenar": "Ordenar la frase", "tutifruti": "Tutti frutti"}
+EJEMPLO_JUEGO = {
+    "ahorcado": "SEMAFORO | Regula el tránsito con luces\nBALIZAS | Se colocan si el vehículo queda detenido en la ruta\nCINTURON | Se usa siempre, adelante y atrás",
+    "sopa": "CASCO\nBALIZA\nMATAFUEGO\nSEMAFORO\nPEATON\nFRENO",
+    "ordenar": "El cinturón de seguridad se usa siempre\nCon luz roja intermitente hay que detenerse\nEl peatón tiene prioridad en la senda peatonal",
+    "tutifruti": "Señal de tránsito: pare, ceda el paso, contramano, curva, cruce, puente, rotonda, semáforo, peatones, escuela, badén, estacionamiento\n"
+                 "Parte del vehículo: capot, baúl, paragolpes, freno, embrague, radiador, espejo, rueda, chasis, motor, bocina, patente, parabrisas\n"
+                 "Elemento de seguridad: casco, cinturón, matafuego, balizas, botiquín, chaleco, airbag, apoyacabezas, linterna, triángulos",
+}
+
+
+def _sin_tildes(t):
+    import unicodedata
+    t = unicodedata.normalize("NFD", str(t)).replace("ñ", "ñ").replace("Ñ", "Ñ")   # la ñ se queda
+    return "".join(c for c in t if unicodedata.category(c) != "Mn")
+
+
+def _lineas(texto, maximo):
+    return [" ".join(l.split()) for l in str(texto or "").splitlines() if l.strip()][:maximo]
+
+
+def parsear_juego(p):
+    """Del texto del editor a lo que usa el juego. Devuelve (datos, error)."""
+    j, lineas = p.get("juego"), _lineas(p.get("texto"), 60)
+    if j == "ahorcado":
+        palabras = []
+        for l in lineas:
+            pal, _, pista = l.partition("|")
+            pal = re.sub(r"[^A-ZÑ ]", "", _sin_tildes(pal).upper()).strip()
+            if 3 <= len(pal.replace(" ", "")) <= 24:
+                palabras.append({"palabra": " ".join(pal.split()), "pista": pista.strip()[:160]})
+        return palabras, None if palabras else "escribí al menos una palabra (de 3 letras o más)"
+    if j == "sopa":
+        palabras = []
+        for l in lineas:
+            pal = re.sub(r"[^A-ZÑ]", "", _sin_tildes(l).upper())
+            if 3 <= len(pal) <= 12 and pal not in palabras:
+                palabras.append(pal)
+        return palabras[:12], None if len(palabras) >= 2 else "escribí al menos 2 palabras (de 3 a 12 letras, sin espacios)"
+    if j == "ordenar":
+        frases = [l[:200] for l in lineas if 3 <= len(l.split()) <= 16]
+        return frases, None if frases else "escribí al menos una frase de 3 a 16 palabras"
+    if j == "tutifruti":
+        cats = []
+        for l in lineas:
+            nombre, _, resto = l.partition(":")
+            vals = sorted({" ".join(x.split()).lower() for x in resto.split(",") if x.strip()})
+            if nombre.strip() and vals:
+                cats.append({"categoria": nombre.strip()[:40], "validas": [v[:40] for v in vals][:300]})
+        return cats[:8], None if len(cats) >= 2 else "escribí al menos 2 categorías (Categoría: palabra, palabra…)"
+    return None, "juego inválido"
 
 
 def _id_pregunta(q):
@@ -448,7 +509,7 @@ def limpiar_flujo(lista, curso):
     for n, p in enumerate(lista, start=1):
         p = p if isinstance(p, dict) else {}
         tipo = p.get("tipo")
-        if tipo not in ("recurso", "material", "preguntas"):
+        if tipo not in ("recurso", "material", "preguntas", "juego"):
             errores.append(f"Paso {n}: tipo inválido.")
             continue
         pid = str(p.get("id") or "")
@@ -469,6 +530,24 @@ def limpiar_flujo(lista, curso):
             paso["recurso"] = r["id"]                # sin título propio: se muestra el del recurso
             if avance == "fin_video" and r["tipo"] not in ("video", "audio"):
                 avance = "minimo" if segundos else "libre"
+        elif tipo == "juego":
+            paso["juego"] = p.get("juego") if p.get("juego") in JUEGOS else "ahorcado"
+            paso["texto"] = str(p.get("texto") or "")[:20000]
+            paso["titulo"] = paso["titulo"] or JUEGOS[paso["juego"]]
+            datos, error = parsear_juego(paso)
+            if error:
+                errores.append(f"Paso {n} ({JUEGOS[paso['juego']]}): {error}.")
+            def entero(k, defecto, mini, maxi):
+                try:
+                    return max(mini, min(maxi, int(p.get(k) or defecto)))
+                except (TypeError, ValueError):
+                    return defecto
+            if paso["juego"] in ("ahorcado", "ordenar"):
+                paso["cuantas"] = entero("cuantas", 3, 1, 20)
+            if paso["juego"] == "tutifruti":
+                paso["rondas"] = entero("rondas", 3, 1, 10)
+                paso["segundos_ronda"] = entero("segundos_ronda", 90, 20, 600)
+            avance = "libre"                       # avanza cuando termina el juego
         elif tipo == "material":
             paso["texto"] = str(p.get("texto") or "")[:20000]
             paso["titulo"] = paso["titulo"] or "Material de estudio"
@@ -489,6 +568,12 @@ def limpiar_flujo(lista, curso):
                     paso["cantidad"] = 5
             avance = "libre"                       # las preguntas avanzan cuando contestó todas
             # 2026-12-06: la ruleta es otra forma de mostrar las mismas preguntas (juego: gira y le toca una)
+            try:                                   # trivia contrarreloj: segundos por pregunta (0 = sin tiempo)
+                contra = int(p.get("contrarreloj") or 0)
+            except (TypeError, ValueError):
+                contra = 0
+            if contra and not p.get("ruleta"):
+                paso["contrarreloj"] = max(5, min(120, contra))
             if p.get("ruleta"):
                 paso["ruleta"] = True
                 paso["al_momento"] = p.get("al_momento", True) is not False   # ve si acertó apenas contesta

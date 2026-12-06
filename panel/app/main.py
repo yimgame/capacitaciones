@@ -512,6 +512,7 @@ async def curso_guardar(req: Request, slug: str):
 def _flujo_datos(c):
     return {"flujo": c.get("flujo") or [], "idioma_original": c.get("idioma_original") or "Español",
             "recursos": c.get("videos", []), "avance": cursos.AVANCE, "version": c.get("version", 1),
+            "juegos": cursos.JUEGOS, "ejemplos": cursos.EJEMPLO_JUEGO,
             "revision": c.get("revision"), "modificado": c.get("modificado"),
             "propuesta": cursos.flujo_desde_actual(c) if not c.get("flujo") else [],
             "preguntas": [{"id": cursos._id_pregunta(q), "pregunta": q["pregunta"]} for q in cursos.banco_del_curso(c)],
