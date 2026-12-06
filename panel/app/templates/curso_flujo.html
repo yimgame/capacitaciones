@@ -16,8 +16,7 @@
     <button type="button" data-nuevo="recurso">➕ 🎬 Video o archivo</button>
     <button type="button" data-nuevo="material">➕ 📖 Material</button>
     <button type="button" data-nuevo="preguntas">➕ 📝 Preguntas</button>
-    <button type="button" data-nuevo="juego" title="Ahorcado, sopa de letras, ordenar la frase o tutti frutti (de práctica: no cuentan para la nota)">➕ 🎮 Juego</button>
-    <button type="button" data-nuevo="ruleta" title="Preguntas como juego: el chofer gira la ruleta y le toca una pregunta al azar">➕ 🎡 Ruleta</button>
+    <button type="button" data-nuevo="juego" title="Ruleta, trivia contrarreloj, ahorcado, sopa de letras, ordenar la frase o tutti frutti">➕ 🎮 Juego</button>
     <span class="separa"></span>
     <label class="en-linea">🔊 Idioma del audio original <input id="idioma-original" maxlength="30" style="width:120px"></label>
   </div>
@@ -118,7 +117,31 @@ let sel = null, sucio = false;
 const duracion = {};                      // id de recurso -> segundos (se lee del archivo)
 const ICONO = { video: "🎬", youtube: "▶️", documento: "📄", imagen: "🖼️", link: "🔗", audio: "🎧" };
 const TIPO_TXT = { recurso: "Video o archivo", material: "Material", preguntas: "Preguntas", juego: "Juego" };
-const ICONO_JUEGO = { ahorcado: "🔤", sopa: "🔎", ordenar: "🧩", tutifruti: "🍓" };
+const ICONO_JUEGO = { ruleta: "🎡", contrarreloj: "⏱", ahorcado: "🔤", sopa: "🔎", ordenar: "🧩", tutifruti: "🍓" };
+// Todos los juegos en una lista. Ruleta y contrarreloj usan las preguntas del curso (cuentan para la nota);
+// los otros cuatro son de práctica con contenido propio.
+const LISTA_JUEGOS = () => ({ ruleta: "Ruleta de preguntas (cuenta para la nota)", contrarreloj: "Trivia contrarreloj (cuenta para la nota)",
+  ...Object.fromEntries(Object.entries(DATOS.juegos).map(([k, v]) => [k, v + " (práctica)"])) });
+const juegoDe = (p) => p.tipo === "juego" ? p.juego : p.tipo === "preguntas" && p.ruleta ? "ruleta" : p.tipo === "preguntas" && p.contrarreloj ? "contrarreloj" : null;
+const selectJuego = (p) => `<label>Juego<select id="i-juego">${Object.entries(LISTA_JUEGOS()).map(([k, v]) =>
+  `<option value="${k}" ${juegoDe(p) === k ? "selected" : ""}>${ICONO_JUEGO[k]} ${esc(v)}</option>`).join("")}</select></label>`;
+// cambiar de juego: entre los de preguntas y los de contenido propio cambia el tipo del paso
+function cambiarJuego(p, nuevo) {
+  const antes = juegoDe(p), tituloDefecto = !p.titulo || p.titulo === DATOS.juegos[antes] || ["Ruleta de preguntas", "Trivia contrarreloj", "Preguntas"].includes(p.titulo);
+  if (nuevo === "ruleta" || nuevo === "contrarreloj") {
+    if (p.tipo !== "preguntas") { Object.assign(p, { tipo: "preguntas", modo: "azar", cantidad: Math.max(1, Math.min(6, disponibles(p).length)), ids: [] });
+      delete p.juego; delete p.texto; delete p.cuantas; delete p.rondas; delete p.segundos_ronda; }
+    p.ruleta = nuevo === "ruleta"; p.contrarreloj = nuevo === "contrarreloj" ? (p.contrarreloj || 20) : 0;
+    if (p.ruleta && p.al_momento === undefined) p.al_momento = true;
+    if (tituloDefecto) p.titulo = p.ruleta ? "Ruleta de preguntas" : "Trivia contrarreloj";
+  } else {
+    if (p.tipo !== "juego") { Object.assign(p, { tipo: "juego" }); delete p.modo; delete p.cantidad; delete p.ids; delete p.ruleta; delete p.al_momento; delete p.contrarreloj; }
+    if (!(p.texto || "").trim() || p.texto === DATOS.ejemplos[antes]) p.texto = DATOS.ejemplos[nuevo];
+    p.juego = nuevo; p.cuantas = p.cuantas || 3;
+    if (tituloDefecto) p.titulo = DATOS.juegos[nuevo];
+  }
+  p.avance = "libre"; p.segundos = 0;
+}
 const AYUDA_JUEGO = {
   ahorcado: "Una palabra por línea y, si querés, una pista después de una barra: <code>SEMAFORO | Regula el tránsito con luces</code>. Sin tildes no hace falta: se juega sin tildes.",
   sopa: "Una palabra por línea (de 3 a 12 letras, sin espacios; hasta 12 palabras). La sopa se arma sola y cambia cada vez.",
@@ -284,14 +307,18 @@ function pintarInspector() {
   }
   if (p.tipo === "juego") {
     h += `<p class="suave">Juego de práctica: el chofer sigue cuando lo termina; <b>no cuenta para la nota</b> (el puntaje queda en el resultado).</p>
-      <label>Juego<select id="i-juego">${Object.entries(DATOS.juegos).map(([k, v]) => `<option value="${k}" ${p.juego === k ? "selected" : ""}>${ICONO_JUEGO[k]} ${esc(v)}</option>`).join("")}</select></label>
-      <label>Contenido <span class="suave">— ${AYUDA_JUEGO[p.juego]}</span><textarea id="i-texto" rows="10">${esc(p.texto || "")}</textarea></label>`;
+      ${selectJuego(p)}
+      <label>Contenido <span class="suave">— ${AYUDA_JUEGO[p.juego]}</span><textarea id="i-texto" rows="10">${esc(p.texto || "")}</textarea></label>
+      ${DATOS.ia ? `<div class="fila-form"><label style="flex:1">Tema para la IA<input id="i-tema" placeholder="Ej. ${esc(document.title.split("·")[1]?.trim() || "seguridad vial")}"></label>
+        <button type="button" id="i-sugerir" title="La IA (Gemini) arma el contenido del juego sobre ese tema. Revisalo antes de guardar.">✨ Sugerir con IA</button></div>
+        <p class="suave" id="i-sugerir-estado"></p>` : ""}`;
     if (["ahorcado", "ordenar"].includes(p.juego))
       h += `<label>Cuántas ${p.juego === "ahorcado" ? "palabras" : "frases"} juega (al azar de la lista)<input id="i-cuantas" type="number" min="1" max="20" value="${p.cuantas || 3}" style="max-width:120px"></label>`;
     if (p.juego === "tutifruti")
       h += `<div class="fila-form"><label>Rondas (letras)<input id="i-rondas" type="number" min="1" max="10" value="${p.rondas || 3}" style="max-width:110px"></label>
         <label>Segundos por ronda<input id="i-seg-ronda" type="number" min="20" max="600" value="${p.segundos_ronda || 90}" style="max-width:110px"></label></div>`;
   }
+  if (p.tipo === "preguntas" && juegoDe(p)) h += selectJuego(p);
   if (p.tipo === "preguntas") {
     const disp = disponibles(p);
     h += `<p class="suave">${DATOS.preguntas_propias ? `El curso tiene ${preguntas.length} preguntas propias.` : `El curso no tiene preguntas propias: usa el banco de la Ley 24.449 (${preguntas.length}).`}
@@ -336,11 +363,18 @@ function pintarInspector() {
     if (!p.titulo || p.titulo === "Preguntas" || p.titulo === "Ruleta de preguntas") p.titulo = p.ruleta ? "Ruleta de preguntas" : "Preguntas";
     marcarSucio(); pintar(); pintarInspector(); };
   if ($("i-contra")) $("i-contra").oninput = cambio((e) => { const v = Math.max(0, Math.min(120, Number(e.target.value) || 0)); p.contrarreloj = v ? Math.max(5, v) : 0; });
-  if ($("i-juego")) $("i-juego").onchange = (e) => {
-    const antes = p.juego; p.juego = e.target.value;
-    if (!(p.texto || "").trim() || p.texto === DATOS.ejemplos[antes]) p.texto = DATOS.ejemplos[p.juego];
-    if (!p.titulo || p.titulo === DATOS.juegos[antes]) p.titulo = DATOS.juegos[p.juego];
-    marcarSucio(); pintar(); pintarInspector(); };
+  if ($("i-sugerir")) $("i-sugerir").onclick = async () => {
+    const b = $("i-sugerir"), est = $("i-sugerir-estado"), tema = $("i-tema").value.trim() || $("i-tema").placeholder.replace(/^Ej\. /, "");
+    if ((p.texto || "").trim() && p.texto !== DATOS.ejemplos[p.juego] && !confirm("Reemplaza el contenido que escribiste. ¿Seguir?")) return;
+    b.disabled = true; est.textContent = "✨ Pensando… (puede tardar unos segundos)";
+    try {
+      const r = await fetch(`${P}/api/ia/sugerir`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ juego: p.juego, tema }) });
+      const d = await r.json(); if (!d.ok) throw new Error(d.error || r.status);
+      p.texto = d.texto; marcarSucio(); pintar(); pintarInspector();
+      $("i-sugerir-estado").textContent = "✔ Listo: revisalo y corregí lo que haga falta antes de guardar.";
+    } catch (e) { est.textContent = "✖ " + e.message; b.disabled = false; }
+  };
+  if ($("i-juego")) $("i-juego").onchange = (e) => { cambiarJuego(p, e.target.value); marcarSucio(); pintar(); pintarInspector(); };
   if ($("i-cuantas")) $("i-cuantas").oninput = cambio((e) => p.cuantas = Math.max(1, Math.min(20, Number(e.target.value) || 1)));
   if ($("i-rondas")) $("i-rondas").oninput = cambio((e) => p.rondas = Math.max(1, Math.min(10, Number(e.target.value) || 1)));
   if ($("i-seg-ronda")) $("i-seg-ronda").oninput = cambio((e) => p.segundos_ronda = Math.max(20, Math.min(600, Number(e.target.value) || 90)));

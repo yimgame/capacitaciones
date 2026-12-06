@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block titulo %}Juegos · Panel de capacitación{% endblock %}
+{% block contenido %}
+<div class="tarjeta">
+  <h1>🎮 Respuestas del tutti frutti</h1>
+  <p class="suave">Cuando un chofer pone una respuesta que no está en la lista del juego, la valida la IA
+    {% if ia %}(<b>Gemini, activa</b>){% else %}(<b>sin clave</b>: todo queda en revisión){% endif %}. Cada palabra se consulta una sola vez y queda acá.
+    Las aprobadas se suman a la lista del juego. Si la IA no contestó, quedan <b>⏳ en revisión</b> (al chofer no le suman ni restan) hasta que las revises.
+    Podés corregir cualquier decisión de la IA.</p>
+  {% if msg %}<p class="ok">{{ msg }}</p>{% endif %}
+  <form method="get" class="filtros fila-form">
+    <label>Estado <select name="estado" onchange="this.form.submit()">
+      <option value="" {{ 'selected' if not estado }}>Todas</option>
+      <option value="revision" {{ 'selected' if estado == 'revision' }}>⏳ En revisión ({{ pendientes }})</option>
+      <option value="ok" {{ 'selected' if estado == 'ok' }}>✔ Aprobadas</option>
+      <option value="no" {{ 'selected' if estado == 'no' }}>✘ Rechazadas</option></select></label>
+    <label>Curso <select name="curso" onchange="this.form.submit()"><option value="">Todos</option>
+      {% for s, t in cursos.items() %}<option value="{{ s }}" {{ 'selected' if curso == s }}>{{ t }}</option>{% endfor %}</select></label>
+  </form>
+  {% if filas %}
+  <div class="tabla-scroll">
+  <table>
+    <thead><tr><th>Respuesta</th><th>Categoría</th><th>Curso</th><th>Estado</th><th>Quién decidió</th><th>Veces</th><th></th></tr></thead>
+    <tbody>
+    {% for f in filas %}
+      <tr>
+        <td><b>{{ f.original or f.palabra }}</b></td>
+        <td>{{ f.categoria }}</td>
+        <td>{{ cursos.get(f.curso, f.curso) }}</td>
+        <td>{{ {'ok': '✔ Aprobada', 'no': '✘ Rechazada', 'revision': '⏳ En revisión'}[f.estado] }}</td>
+        <td class="suave">{{ {'ia': '🤖 IA', 'capacitador': '👤 ' ~ (f.revisado_por or '')}.get(f.fuente, '—') }}</td>
+        <td>{{ f.veces }}</td>
+        <td class="acciones">
+          <form method="post" style="display:inline">
+            <input type="hidden" name="curso" value="{{ f.curso }}"><input type="hidden" name="categoria" value="{{ f.categoria }}">
+            <input type="hidden" name="palabra" value="{{ f.palabra }}"><input type="hidden" name="volver" value="estado={{ estado }}&curso={{ curso }}">
+            {% if f.estado != 'ok' %}<button name="accion" value="ok" class="chico">✔ Vale</button>{% endif %}
+            {% if f.estado != 'no' %}<button name="accion" value="no" class="chico">✘ No vale</button>{% endif %}
+            <button name="accion" value="borrar" class="chico" title="La saca: si alguien la vuelve a poner, se consulta de nuevo">🗑</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p class="suave">No hay respuestas {{ 'con ese filtro' if estado or curso else 'todavía' }}.</p>{% endif %}
+</div>
+{% endblock %}

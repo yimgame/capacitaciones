@@ -404,6 +404,11 @@ def publico(curso):
                                   "juego", "cuantas", "rondas", "segundos_ronda") if k in p}
         if p["tipo"] == "juego":
             paso["datos"] = parsear_juego(p)[0] or []
+            if p.get("juego") == "tutifruti":         # + las respuestas que aprobó la IA o el capacitador
+                from . import ia
+                extra = ia.aprobadas(curso["slug"])
+                for cat in paso["datos"]:
+                    cat["validas"] = sorted(set(cat["validas"]) | set(extra.get(ia.norm(cat["categoria"]), [])))
         if p["tipo"] == "recurso":
             if p.get("recurso") not in recursos:
                 continue

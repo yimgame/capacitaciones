@@ -3,6 +3,7 @@
 Se publica en https://<dominio>/panel/ (el nginx del servicio web hace de proxy).
 Cursos, preguntas, sesiones de examen, resultados y usuarios viven en /data/panel.db (sin n8n desde 2026-11-17).
 """
+import re
 from datetime import date
 from pathlib import Path
 from urllib.parse import urlparse
@@ -11,8 +12,9 @@ from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
 
-from . import auth, cursos, datos, demo, diploma, examen, padron, respaldo
+from . import auth, cursos, datos, demo, diploma, examen, ia, padron, respaldo
 
 BASE = Path(__file__).resolve().parent
 PREFIJO = "/panel"
@@ -31,6 +33,7 @@ _demo = {}
 def _inicio():
     auth.iniciar()
     cursos.iniciar()
+    ia.iniciar()
     examen.iniciar()
     padron.iniciar()
     respaldo.iniciar()
@@ -399,8 +402,60 @@ async def examen_inicio(req: Request):
         cuerpo = await req.json()
     except ValueError:
         cuerpo = {}
+    if isinstance(cuerpo, dict):            # «Prueba»: solo si quien lo pide está logueado en el panel (cookie)
+        cuerpo["prueba"] = bool(cuerpo.get("prueba")) and bool(_usuario(req))
+        if cuerpo["prueba"]:
+            cuerpo.pop("token", None)
+            cuerpo["dni"] = examen.DNI_PRUEBA
     r = examen.inicio(cuerpo)
     return JSONResponse(r, status_code=200 if r["ok"] else 400)
+
+
+@app.get(PREFIJO + "/publico/soy-del-panel")
+def soy_del_panel(req: Request):
+    """La página del curso pregunta si quien la abre está logueado en el panel (para mostrar el tilde «Prueba»)."""
+    u = _usuario(req)
+    return JSONResponse({"panel": bool(u), "nombre": (u["nombre"] or u["usuario"]) if u else ""})
+
+
+@app.post(PREFIJO + "/publico/juego/tutifruti")
+async def juego_tutifruti(req: Request):
+    try:
+        cuerpo = await req.json()
+    except ValueError:
+        cuerpo = {}
+    r = await run_in_threadpool(ia.validar, cuerpo)        # la IA tarda unos segundos: fuera del loop
+    return JSONResponse(r, status_code=200 if r["ok"] else 400)
+
+
+@app.get(PREFIJO + "/juegos", response_class=HTMLResponse)
+def juegos_revision(req: Request, estado: str = "", curso: str = "", msg: str = ""):
+    u = _requiere(req, "cursos")
+    estado = estado if estado in ("revision", "ok", "no") else ""
+    return plantillas.TemplateResponse(req, "juegos.html", {
+        "u": u, "filas": ia.revisiones(estado, curso), "estado": estado, "curso": curso, "msg": msg,
+        "cursos": {c["slug"]: c["titulo"] for c in cursos.listar()}, "ia": ia.disponible(), "pendientes": ia.pendientes()})
+
+
+@app.post(PREFIJO + "/juegos")
+def juegos_revisar(req: Request, curso: str = Form(...), categoria: str = Form(...), palabra: str = Form(...),
+                   accion: str = Form(...), volver: str = Form("")):
+    _mismo_origen(req)
+    u = _requiere(req, "cursos")
+    ia.revisar(curso, categoria, palabra, accion, u["usuario"])
+    return RedirectResponse(PREFIJO + "/juegos" + (("?" + volver) if re.fullmatch(r"[a-z=&0-9_-]*", volver) else ""), 303)
+
+
+@app.post(PREFIJO + "/api/ia/sugerir")
+async def ia_sugerir(req: Request):
+    _mismo_origen(req)
+    _requiere(req, "cursos")
+    try:
+        b = await req.json()
+        texto = await run_in_threadpool(ia.sugerir, b.get("juego"), b.get("tema"))
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    return JSONResponse({"ok": True, "texto": texto})
 
 
 @app.post(PREFIJO + "/publico/examen/responder")
@@ -512,7 +567,7 @@ async def curso_guardar(req: Request, slug: str):
 def _flujo_datos(c):
     return {"flujo": c.get("flujo") or [], "idioma_original": c.get("idioma_original") or "Español",
             "recursos": c.get("videos", []), "avance": cursos.AVANCE, "version": c.get("version", 1),
-            "juegos": cursos.JUEGOS, "ejemplos": cursos.EJEMPLO_JUEGO,
+            "juegos": cursos.JUEGOS, "ejemplos": cursos.EJEMPLO_JUEGO, "ia": ia.disponible(),
             "revision": c.get("revision"), "modificado": c.get("modificado"),
             "propuesta": cursos.flujo_desde_actual(c) if not c.get("flujo") else [],
             "preguntas": [{"id": cursos._id_pregunta(q), "pregunta": q["pregunta"]} for q in cursos.banco_del_curso(c)],

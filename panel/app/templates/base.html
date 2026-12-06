@@ -16,7 +16,7 @@
     <a href="{{ P }}/cumplimiento">Cumplimiento</a>
     <a href="{{ P }}/avance">Avance</a>
     <a href="{{ P }}/choferes">Choferes</a>
-    {% if 'cursos' in u.puede %}<a href="{{ P }}/cursos">Cursos</a>{% endif %}
+    {% if 'cursos' in u.puede %}<a href="{{ P }}/cursos">Cursos</a><a href="{{ P }}/juegos" title="Respuestas del tutti frutti para revisar">Juegos</a>{% endif %}
     {% if 'usuarios' in u.puede %}<a href="{{ P }}/usuarios">Usuarios</a>{% endif %}
     <a href="{{ P }}/ayuda" title="Cómo hacer cada cosa">❓ Ayuda</a>
     <a href="{{ P }}/cuenta">{{ u.nombre or u.usuario }}</a>

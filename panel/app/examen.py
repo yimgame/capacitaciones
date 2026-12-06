@@ -22,7 +22,8 @@ VENCE_SESION = 24 * 3600
 
 COLUMNAS = ["fecha", "nombre", "dni", "celular", "empresa", "fecha_nacimiento", "curso", "modo", "correctas", "total",
             "puntaje", "aprobado", "errores", "consentimiento", "atencion_pct", "distracciones", "salidas_pantalla",
-            "segundos_estudio", "segundos_sin_atencion", "dispositivo", "curso_version", "diploma", "detalle"]
+            "segundos_estudio", "segundos_sin_atencion", "dispositivo", "curso_version", "diploma", "detalle", "prueba"]
+DNI_PRUEBA = "99999999"   # el de los intentos de prueba (tilde «Prueba» de la página del curso, solo usuarios del panel)
 
 
 def iniciar():
@@ -42,6 +43,9 @@ def iniciar():
                 c.execute(f"ALTER TABLE {tabla} ADD COLUMN curso_version INTEGER")
         if "consentimiento" not in {r["name"] for r in c.execute("PRAGMA table_info(examen_sesiones)")}:   # 2026-11-25
             c.execute("ALTER TABLE examen_sesiones ADD COLUMN consentimiento INTEGER")
+        for tabla in ("examen_sesiones", "resultados"):          # 2026-12-06: intentos de prueba desde el panel
+            if "prueba" not in {r["name"] for r in c.execute(f"PRAGMA table_info({tabla})")}:
+                c.execute(f"ALTER TABLE {tabla} ADD COLUMN prueba INTEGER NOT NULL DEFAULT 0")
         if "fijas" not in {r["name"] for r in c.execute("PRAGMA table_info(examen_sesiones)")}:   # 2026-12-06 ruleta
             c.execute("ALTER TABLE examen_sesiones ADD COLUMN fijas TEXT")    # respuestas ya corregidas al momento
         if "detalle" not in {r["name"] for r in c.execute("PRAGMA table_info(resultados)")}:   # 2026-11-25
@@ -130,13 +134,14 @@ def inicio(b):
         errores.append("Consentimiento")
     if not curso or not curso.get("habilitado"):
         errores.append("Curso no disponible")
-    elif curso.get("acceso") == "asignados" and not (ch and padron.asignacion(slug, ch["dni"])):
+    elif curso.get("acceso") == "asignados" and not b.get("prueba") and not (ch and padron.asignacion(slug, ch["dni"])):
         errores.append("Este curso es solo para choferes asignados: ingresá con tu DNI y fecha de nacimiento"
                        if not ch else "No tenés asignado este curso. Consultá con tu transporte")
     if errores:
         return {"ok": False, "errores": errores}
 
-    padron.guardar_celular(dni, celular)          # si está en el padrón sin celular, queda el que escribió
+    if not b.get("prueba"):
+        padron.guardar_celular(dni, celular)      # si está en el padrón sin celular, queda el que escribió
     banco = cursos.banco_del_curso(curso)
     armar = lambda q, paso=None: {"pregunta": q["pregunta"], "correcta": q["correcta"], "paso": paso,
                                   "opciones": _mezclar([q["correcta"], *q["incorrectas"]])}
@@ -162,10 +167,11 @@ def inicio(b):
     with closing(cursos.con()) as c, c:
         c.execute("DELETE FROM examen_sesiones WHERE creado < ?", (ahora - VENCE_SESION,))
         c.execute("""INSERT INTO examen_sesiones (sesion, creado, curso, modo, nombre, dni, celular, empresa,
-                     fecha_nacimiento, preguntas, aprobacion, curso_version, consentimiento) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                     fecha_nacimiento, preguntas, aprobacion, curso_version, consentimiento, prueba) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                   (sesion, ahora, slug, modo, nombre, dni, celular, empresa, nacimiento,
                    json.dumps(elegidas, ensure_ascii=False), curso.get("aprobacion", cursos.APROBACION),
-                   curso.get("version", 1), 1 if modo == "camara" and b.get("consentimiento") is True else 0))
+                   curso.get("version", 1), 1 if modo == "camara" and b.get("consentimiento") is True else 0,
+                   1 if b.get("prueba") else 0))
     return {"ok": True, "sesion": sesion,
             "preguntas": [{"n": i, "pregunta": p["pregunta"], "opciones": p["opciones"], "paso": p.get("paso")}
                           for i, p in enumerate(elegidas)]}
@@ -250,7 +256,7 @@ def fin(b):
         "segundos_estudio": _num(a.get("segundos"), 86400),
         "segundos_sin_atencion": _num(a.get("segundosSinAtencion"), 86400) if camara else None,
         "dispositivo": str(b.get("dispositivo") or "")[:120], "curso_version": s["curso_version"],
-        "diploma": None,
+        "diploma": None, "prueba": s["prueba"] or 0,
         "detalle": json.dumps({"fallas": fallas, "aprobacion": aprobacion, "juegos": _juegos(b.get("juegos"))}, ensure_ascii=False),
     }
     curso = cursos.obtener(s["curso"]) or {}
@@ -298,4 +304,5 @@ def para_ver(r):
 
 def resultados():
     with closing(cursos.con()) as c:
-        return [dict(r) for r in c.execute("SELECT * FROM resultados ORDER BY fecha")]
+        # los intentos de prueba (desde el panel) no cuentan en estadísticas, cumplimiento ni avance
+        return [dict(r) for r in c.execute("SELECT * FROM resultados WHERE COALESCE(prueba, 0)=0 ORDER BY fecha")]

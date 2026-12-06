@@ -89,6 +89,9 @@ button.girar:disabled { opacity:1; background:#9aa3b2; }
     <label for="celular">Celular</label><input id="celular" type="tel" autocomplete="tel" placeholder="Ej. 11 2345 6789">
     <label for="nacimiento">Fecha de nacimiento</label><input id="nacimiento" type="date" min="1930-01-01" max="2012-12-31">
     <label for="empresa">Empresa <span class="suave">(opcional)</span></label><input id="empresa" type="text">
+    <label class="check oculto" id="caja-prueba" style="background:var(--bg);border:1px dashed var(--aviso);border-radius:8px;padding:10px">
+      <input type="checkbox" id="prueba"> <span>🧪 <b>Prueba</b>: completar con datos de prueba
+      <span class="suave">(lo ves porque estás logueado en el panel; no cuenta en estadísticas ni cumplimiento)</span></span></label>
     <div class="error" id="err-registro"></div>
     <button id="btn-registro">Continuar</button>
   </section>
@@ -172,7 +175,7 @@ button.girar:disabled { opacity:1; background:#9aa3b2; }
 </main>
 
 <script type="module">
-import { montarJuego } from "/juegos.js?v=20261206";
+import { montarJuego } from "/juegos.js?v=20261206b";
 // ----------------------------------------------------------------- configuración
 // Todo el contenido (material, videos, tiempos, modo de atención) sale del panel: /panel/cursos/<slug>.
 const SLUG = location.pathname.replace(/^\/+|\/+$/g, "").toLowerCase();
@@ -228,8 +231,21 @@ const TOKEN = leer("chofer_token");
 })();
 
 // ----------------------------------------------------------------- 1. registro
+// 🧪 tilde de prueba: solo para usuarios logueados en el panel (la cookie del panel viaja a /panel/publico/)
+fetch("/panel/publico/soy-del-panel").then((r) => r.json()).then((d) => {
+  if (!d.panel) return;
+  $("caja-prueba").classList.remove("oculto");
+  $("prueba").onchange = () => {
+    const si = $("prueba").checked; estado.prueba = si;
+    if (si) { $("nombre").value = "Prueba " + (d.nombre || "panel"); $("dni").value = "99999999"; $("celular").value = "1100000000";
+              $("nacimiento").value = "1990-01-01"; $("empresa").value = "PRUEBA"; $("err-registro").textContent = ""; }
+    else ["nombre", "dni", "celular", "nacimiento", "empresa"].forEach((k) => { $(k).value = ""; });
+  };
+}).catch(() => {});
 $("btn-registro").onclick = () => {
   if (!CURSO) return;
+  if (estado.prueba) { estado.registro = { nombre: $("nombre").value, dni: "99999999", celular: "1100000000", empresa: "PRUEBA",
+                                           fecha_nacimiento: "1990-01-01" }; return elegirModo(); }
   if (TOKEN) { estado.registro = { nombre: leer("chofer_nombre") || "" }; return elegirModo(); }
   const r = { nombre: $("nombre").value.trim(), dni: $("dni").value.replace(/\D/g, ""),
               celular: $("celular").value.trim(), empresa: $("empresa").value.trim(),
@@ -271,7 +287,7 @@ $("link-sin").onclick = (e) => { e.preventDefault(); empezarSinCamara(); };
 
 async function empezarSinCamara() {
   estado.modo = "sin";
-  const { ok, datos } = await post("/inicio", { ...estado.registro, token: TOKEN, curso: SLUG, modo: "sin", examen: CURSO.examen,
+  const { ok, datos } = await post("/inicio", { ...estado.registro, token: TOKEN, prueba: !!estado.prueba, curso: SLUG, modo: "sin", examen: CURSO.examen,
                                                 dispositivo: navigator.userAgent.slice(0, 120) });
   if (!ok) { const err = $("err-modo"); err.textContent = "No se pudo iniciar: " + ((datos.errores || []).join(", ") || "probá de nuevo");
              mostrar("paso-modo"); return; }
@@ -291,7 +307,7 @@ $("btn-consent").onclick = () => empezarConCamara(true);
 async function empezarConCamara(conAviso) {
   $("btn-consent").disabled = true; $("err-consent").textContent = "";
   estado.modo = "camara";
-  const { ok, datos } = await post("/inicio", { ...estado.registro, token: TOKEN, consentimiento: conAviso, curso: SLUG, modo: "camara", examen: CURSO.examen,
+  const { ok, datos } = await post("/inicio", { ...estado.registro, token: TOKEN, prueba: !!estado.prueba, consentimiento: conAviso, curso: SLUG, modo: "camara", examen: CURSO.examen,
                                                 dispositivo: navigator.userAgent.slice(0, 120) });
   if (!ok && !conAviso) { mostrar("paso-consent"); }
   if (!ok) { $("err-consent").textContent = "No se pudo iniciar: " + ((datos.errores || []).join(", ") || "probá de nuevo"); $("btn-consent").disabled = false; return; }
@@ -605,7 +621,11 @@ function prepararJuego(p) {
     fl.limpiar = montarJuego(caja, p, (r) => {
       fl.juegos[p.id] = r; fl.hecho[p.id] = true; sig.disabled = false;
       $("f-espera").textContent = "🏁 ¡Listo! Seguí con «" + sig.textContent.replace(/[→✔]/g, "").trim() + "».";
-    });
+    }, { validarTutifruti: async (letra, respuestas) => {      // tutti frutti: lo que no está en la lista lo valida la IA (panel)
+      const r = await fetch("/panel/publico/juego/tutifruti", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sesion: estado.sesion, curso: CURSO.slug, paso: p.id, letra, respuestas }) });
+      const d = await r.json(); return d.ok ? d.estados : null;
+    } });
   };
   if (fl.hecho[p.id] && fl.juegos[p.id]) {                // volvió a un juego ya jugado
     const r = fl.juegos[p.id];

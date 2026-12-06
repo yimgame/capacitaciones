@@ -65,13 +65,13 @@ function ponerEstilos() {
   document.head.appendChild(css);
 }
 
-export function montarJuego(caja, paso, alTerminar) {
+export function montarJuego(caja, paso, alTerminar, opciones = {}) {
   ponerEstilos();
   const datos = paso.datos || [];
   const fin = (puntos, maximo) => alTerminar({ juego: paso.juego, titulo: paso.titulo, puntos, maximo });
   if (!datos.length) { caja.innerHTML = '<p class="suave">Este juego no tiene contenido.</p>'; fin(0, 0); return () => {}; }
   const f = { ahorcado, sopa, ordenar, tutifruti }[paso.juego];
-  return f ? f(caja, paso, datos, fin) || (() => {}) : (fin(0, 0), () => {});
+  return f ? f(caja, paso, datos, fin, opciones) || (() => {}) : (fin(0, 0), () => {});
 }
 
 // ------------------------------------------------------------------ ahorcado
@@ -273,7 +273,7 @@ function ordenar(caja, paso, datos, fin) {
 }
 
 // ------------------------------------------------------------------ tutti frutti
-function tutifruti(caja, paso, datos, fin) {
+function tutifruti(caja, paso, datos, fin, opciones) {
   const norm = (t) => plano(String(t).toLowerCase()).replace(/[^a-zñ0-9 ]/g, "").replace(/\s+/g, " ").trim();
   const cats = datos.map((c) => ({ ...c, set: new Set(c.validas.map(norm)) }));
   const ABC = "ABCDEFGHIJLMNOPRSTV";
@@ -313,16 +313,33 @@ function tutifruti(caja, paso, datos, fin) {
         if (falta <= 0) corregir();
       }, 250);
     };
-    const corregir = () => {
+    let corrigiendo = false;
+    const corregir = async () => {
+      if (corrigiendo) return; corrigiendo = true;
       clearInterval(reloj); reloj = null;
+      const txts = cats.map((c, k) => caja.querySelector("#tf-" + k).value);
+      caja.querySelectorAll("#tf-campos input").forEach((x) => x.disabled = true);
+      const stop = caja.querySelector("#tf-stop"); stop.disabled = true;
+      // estado de cada categoría: lista local primero; lo que no está en la lista (y empieza con la letra) lo valida la IA
+      const est = cats.map((c, k) => !hay(c, letra) && !norm(txts[k]) ? "neutra" : valida(c, letra, txts[k]) ? "ok"
+        : norm(txts[k])[0] === letra.toLowerCase() && opciones.validarTutifruti ? "consultar" : "no");
+      const consultar = est.map((e, k) => e === "consultar" ? k : -1).filter((k) => k >= 0);
+      if (consultar.length) {
+        stop.textContent = "🤖 Revisando respuestas…";
+        let r = null;
+        try { r = await opciones.validarTutifruti(letra, consultar.map((k) => ({ cat: k, texto: txts[k] }))); } catch {}
+        consultar.forEach((k, i) => { est[k] = (r && r[String(i)]) ? (r[String(i)] === "ok" ? "ia" : r[String(i)]) : "revision"; });
+      }
       const filas = cats.map((c, k) => {
-        const txt = caja.querySelector("#tf-" + k).value, ok = valida(c, letra, txt);
-        if (!hay(c, letra)) return `<div class="tf-res"><div><b>${esc(c.categoria)}</b>: ${esc(txt.trim() || "—")}<small>Con la ${letra} no había: no suma ni resta.</small></div><b>—</b></div>`;
+        const txt = txts[k], e = est[k];
+        if (e === "neutra") return `<div class="tf-res"><div><b>${esc(c.categoria)}</b>: —<small>Con la ${letra} no había: no suma ni resta.</small></div><b>—</b></div>`;
+        if (e === "revision") return `<div class="tf-res"><div><b>${esc(c.categoria)}</b>: ${esc(txt.trim())}<small>⏳ Queda en revisión: no suma ni resta.</small></div><b>⏳</b></div>`;
+        const ok = e === "ok" || e === "ia";
         maximo += 10;
         if (ok) puntos += 10;
         const ejemplos = c.validas.filter((v) => norm(v)[0] === letra.toLowerCase()).slice(0, 3);
         return `<div class="tf-res ${ok ? "ok" : "mal"}"><div><b>${esc(c.categoria)}</b>: ${esc(txt.trim() || "—")}
-          ${ok ? "" : ejemplos.length ? `<small>Podías poner: ${ejemplos.map(esc).join(", ")}</small>` : "<small>No había con esta letra.</small>"}</div>
+          ${e === "ia" ? "<small>✨ Válida (la revisó la IA).</small>" : ok ? "" : ejemplos.length ? `<small>${norm(txt) && e === "no" && opciones.validarTutifruti && norm(txt)[0] === letra.toLowerCase() ? "No vale para esta categoría. " : ""}Podías poner: ${ejemplos.map(esc).join(", ")}</small>` : "<small>No había con esta letra.</small>"}</div>
           <b>${ok ? "+10" : "0"}</b></div>`;
       }).join("");
       const ult = r === letras.length - 1;
