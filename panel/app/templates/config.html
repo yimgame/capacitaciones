@@ -12,7 +12,7 @@
   <table style="max-width:640px">
     <tr><th>Estado</th><td>{% if ia.configurada %}🟢 Configurada{% else %}⚪ Sin clave: lo que no está en la lista queda «en revisión»{% endif %}</td></tr>
     {% if ia.configurada %}<tr><th>Clave</th><td><code>••••••••{{ ia.final }}</code> <span class="suave">(solo se muestran los últimos 4 caracteres)</span></td></tr>{% endif %}
-    <tr><th>Dónde está</th><td>{{ {'archivo': 'Archivo seguro del servidor (fuera del NAS y del repositorio)', 'variable': 'Variable del stack'}.get(ia.origen, '—') }}</td></tr>
+    <tr><th>Dónde está</th><td>{{ {'archivo': 'Guardada en el servidor (volumen de datos del panel, fuera del repositorio)', 'variable': 'Variable GEMINI_API_KEY del .env (al guardar una acá, pasa a usarse la de acá)'}.get(ia.origen, '—') }}</td></tr>
     <tr><th>Modelo</th><td>{{ ia.modelos|join(' → ') }}</td></tr>
     {% if ia.ultimo %}<tr><th>Último cambio</th><td>{{ ia.ultimo.fecha }} UTC · {{ ia.ultimo.usuario }}</td></tr>{% endif %}
   </table>
@@ -21,7 +21,7 @@
   {% endif %}
 
   {% if ia.editable %}
-  <h3 style="margin-top:22px">Renovar la clave</h3>
+  <h3 style="margin-top:22px">{{ 'Renovar la clave' if ia.configurada else 'Cargar la clave' }}</h3>
   <ol class="suave">
     <li>Entrá a <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> con la cuenta de Google.</li>
     <li><b>Create API key</b> (o copiá una que ya tengas) y pegala acá abajo.</li>

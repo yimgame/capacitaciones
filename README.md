@@ -51,6 +51,12 @@ docker compose up -d --build
 Abrí `http://localhost:8097/panel/`, entrá con `admin` y la contraseña del `.env` (te pide cambiarla).
 La base (`panel.db`) **se crea sola** la primera vez, con dos cursos de ejemplo deshabilitados.
 
+**IA (opcional):** para que el tutti frutti valide respuestas fuera de la lista y el editor sugiera contenido,
+cargá una clave de Gemini (gratis, https://aistudio.google.com/apikey) en **Panel → ⚙️ Configuración**
+(o en `GEMINI_API_KEY` del `.env`). Sin clave todo funciona igual: lo que no está en la lista queda «en revisión».
+
+Para actualizar: `git pull` y `docker compose restart panel` (si cambió el `Dockerfile` o el compose: `docker compose up -d --build`).
+
 Para publicarlo en internet poné adelante un proxy con HTTPS (la cámara del navegador solo funciona con HTTPS).
 
 ## Estructura
@@ -66,6 +72,8 @@ panel/          Dockerfile + app/ (FastAPI)
   app/datos.py      estadísticas del panel
   app/auth.py       usuarios, roles, sesiones (Argon2id)
   app/respaldo.py   backup diario de la base (/data/respaldos, 30 días)
+  app/ia.py         IA (Gemini) de los juegos: valida el tutti frutti, sugiere contenido; clave en /data/secretos
+web/juegos.js   juegos del flujo: ahorcado, sopa de letras, ordenar la frase, tutti frutti
 recursos/       videos y archivos subidos (no va al repo)
 ```
 

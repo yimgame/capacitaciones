@@ -7,7 +7,8 @@
 - Editor: «✨ Sugerir con IA» arma el contenido de un juego a partir de un tema.
 
 A Google solo le llega la categoría, la letra y las palabras (nunca nombre, DNI ni nada del chofer).
-La clave va en un archivo del LXC 101 montado en el container (GEMINI_API_KEY_FILE), nunca en el repo ni en el NAS. Modelo: GEMINI_MODEL o el alias
+La clave se guarda en el volumen de datos del panel (/data/secretos/gemini_api_key, o GEMINI_API_KEY_FILE): nunca en el
+repo. Se carga y se renueva desde Panel → ⚙️ Configuración; también se puede dar la primera vez con GEMINI_API_KEY (.env). Modelo: GEMINI_MODEL o el alias
 «gemini-flash-lite-latest» (los modelos con número se retiran; el alias apunta siempre al último).
 """
 import json
@@ -30,10 +31,15 @@ MAX_POR_DIA = 1500           # tope diario de palabras consultadas a la IA (el p
 _por_sesion, _dia, _lock = {}, {"fecha": "", "n": 0}, threading.Lock()
 
 
+def archivo_clave():
+    return os.environ.get("GEMINI_API_KEY_FILE") or os.path.join(os.path.dirname(os.environ.get("PANEL_DB", "/data/panel.db")),
+                                                                  "secretos", "gemini_api_key")
+
+
 def clave():
-    """La clave sale de un archivo montado (GEMINI_API_KEY_FILE, fuera del NAS y de Samba) y se relee en cada uso:
-    para cambiarla alcanza con reemplazar el archivo, sin reiniciar. Si no hay archivo, la variable GEMINI_API_KEY."""
-    ruta = os.environ.get("GEMINI_API_KEY_FILE", "")
+    """La clave sale del archivo (se relee en cada uso: cambiarla desde el panel no necesita reiniciar).
+    Si todavía no hay archivo, la variable GEMINI_API_KEY (opcional, del .env)."""
+    ruta = archivo_clave()
     if ruta:
         try:
             with open(ruta) as f:
@@ -83,8 +89,8 @@ def _gemini(texto, timeout=15, con_clave=None):
 # ------------------------------------------------------------------ renovar la clave desde el panel (admin)
 def estado():
     """Para la página de configuración: nunca devuelve la clave, solo si hay, de dónde sale y sus últimos 4."""
-    ruta, k = os.environ.get("GEMINI_API_KEY_FILE", ""), clave()
-    origen = "archivo" if ruta and os.path.exists(ruta) and k else "variable" if k else ""
+    ruta, k = archivo_clave(), clave()
+    origen = "archivo" if os.path.exists(ruta) and k else "variable" if k else ""
     with closing(cursos.con()) as c:
         c.execute("CREATE TABLE IF NOT EXISTS config_eventos (fecha TEXT, usuario TEXT, accion TEXT)")
         ultimo = c.execute("SELECT fecha, usuario FROM config_eventos WHERE accion='clave_ia' ORDER BY fecha DESC LIMIT 1").fetchone()
@@ -102,11 +108,10 @@ def guardar_clave(nueva, usuario):
     nueva = (nueva or "").strip()
     if not re.fullmatch(r"[A-Za-z0-9._\-]{20,200}", nueva):
         raise ValueError("Eso no parece una clave de Gemini (copiala entera, sin espacios).")
-    ruta = os.environ.get("GEMINI_API_KEY_FILE", "")
-    if not ruta:
-        raise ValueError("Este panel no tiene configurado el archivo de la clave (GEMINI_API_KEY_FILE).")
+    ruta = archivo_clave()
     if not probar(nueva):
         raise ValueError("Google no aceptó esa clave (o no contestó). No se cambió nada: sigue la anterior.")
+    os.makedirs(os.path.dirname(ruta), mode=0o700, exist_ok=True)
     tmp = ruta + ".nueva"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:

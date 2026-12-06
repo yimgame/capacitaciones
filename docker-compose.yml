@@ -19,17 +19,17 @@ services:
 
   panel:
     build: ./panel
-    image: capacitacion-panel:1
-    container_name: capacitacion-panel     # nginx.conf lo busca por este nombre
-    restart: unless-stopped
+    image: ${PANEL_IMAGEN:-capacitacion-panel:1}
+    restart: unless-stopped                # nginx.conf lo busca por el nombre del servicio («panel»)
     environment:
       - PANEL_ADMIN_PASSWORD=${PANEL_ADMIN_PASSWORD:?Definí PANEL_ADMIN_PASSWORD en .env}
       - PANEL_ADMIN_USER=${PANEL_ADMIN_USER:-admin}
       - PANEL_DB=/data/panel.db
       - RECURSOS_DIR=/recursos
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}   # opcional: IA de los juegos; también se carga desde Panel → ⚙️
     volumes:
       - ./panel/app:/srv/app:ro            # el código se monta: cambiarlo = reiniciar el panel
-      - panel_data:/data                   # base SQLite (+ /data/respaldos, backup diario 30 días)
+      - panel_data:/data                   # base SQLite (+ /data/respaldos, backup diario 30 días; /data/secretos, clave de la IA)
       - ./recursos:/recursos               # videos y archivos de los cursos
     logging:
       driver: json-file
