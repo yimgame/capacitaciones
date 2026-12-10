@@ -814,7 +814,7 @@ def ranking_pagina(req: Request):
     """Ranking de choferes por puntos y por atención: solo para los usuarios del panel (el chofer ve solo su puesto)."""
     u = _requiere(req)
     return plantillas.TemplateResponse(req, "ranking.html", {
-        "u": u, "cursos": cursos.listar(), "puntos_examen": examen.PUNTOS_EXAMEN, "puntos_juegos": examen.PUNTOS_JUEGOS, "puntos_atencion": examen.PUNTOS_ATENCION,
+        "u": u, "cursos": cursos.listar(), 
         "transportes": [t for t in padron.transportes() if not _solo_transporte(u) or t["id"] == _solo_transporte(u)]})
 
 

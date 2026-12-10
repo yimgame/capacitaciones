@@ -224,20 +224,19 @@ def responder(b):
 
 # ------------------------------------------------------------------ puntos y ranking (2026-12-10)
 PUNTOS_EXAMEN = 1000          # la nota del examen (0-100 %) × 10
-PUNTOS_JUEGOS = 500           # el % logrado en los juegos del curso × 5 (si el curso tiene juegos)
 PUNTOS_ATENCION = 500         # el % de atención × 5 (si rindió con cámara)
-PUNTOS_VERSION = 2            # sube si cambia la fórmula: los puntos guardados se recalculan al arrancar
+PUNTOS_VERSION = 3            # sube si cambia la fórmula: los puntos guardados se recalculan al arrancar
+# v3 (2026-12-10, pedido del área): «sin máximo, que sumen»: los juegos suman sus puntos tal cual (sin tope).
 
 
 def calcular_puntos(puntaje, juegos, atencion=None):
-    """Puntos del intento (un solo ranking): examen (hasta 1000) + juegos (hasta 500) + atención (hasta 500)."""
+    """Puntos del intento (un solo ranking): examen (nota × 10) + los puntos de los juegos tal cual + atención (% × 5)."""
     examen = round((puntaje or 0) * PUNTOS_EXAMEN / 100)
-    vals = [j for j in (juegos or {}).values() if isinstance(j, dict) and (j.get("maximo") or 0) > 0]
-    pct = sum(min(j.get("puntos") or 0, j["maximo"]) for j in vals) / sum(j["maximo"] for j in vals) if vals else None
-    jg = round(pct * PUNTOS_JUEGOS) if pct is not None else 0
+    vals = [j for j in (juegos or {}).values() if isinstance(j, dict)]
+    jg = sum(max(0, int(j.get("puntos") or 0)) for j in vals)
     at = round(max(0, min(100, atencion)) * PUNTOS_ATENCION / 100) if atencion is not None else 0
     return {"puntos": examen + jg + at, "examen": examen, "juegos": jg, "atencion_pts": at,
-            "con_juegos": pct is not None, "con_atencion": atencion is not None}
+            "con_juegos": bool(vals), "con_atencion": atencion is not None}
 
 
 def _clave_chofer(r):
@@ -358,7 +357,7 @@ def fin(b):
     pos = posicion(s["curso"], s["dni"], s["nombre"], bool(fila["prueba"]))
     return {"ok": True, "correctas": correctas, "total": total, "puntaje": puntaje, "aprobado": fila["aprobado"],
             "aprobacion": aprobacion, "fallas": fallas, "diploma": fila["diploma"],
-            "puntos": {**pts, "maximo": PUNTOS_EXAMEN + (PUNTOS_JUEGOS if pts["con_juegos"] else 0) + (PUNTOS_ATENCION if pts["con_atencion"] else 0)},
+            "puntos": pts,
             "ranking": {**pos, "prueba": bool(fila["prueba"])}}
 
 

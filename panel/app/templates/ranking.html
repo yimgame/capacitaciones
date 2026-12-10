@@ -15,8 +15,7 @@
     <button type="button" class="chico" id="b-excel">⬇ Excel</button>
   </div>
   <p class="suave" style="margin:8px 0 0">
-    <b>Puntos</b> = examen (nota × 10, hasta {{ puntos_examen }}) + juegos (% logrado × 5, hasta {{ puntos_juegos }}, si el curso tiene juegos)
-    + atención (% de atención × 5, hasta {{ puntos_atencion }}, si rindió con cámara). Si empatan, desempata la atención.
+    <b>Puntos</b> = examen (nota × 10) + juegos (los puntos que hizo en cada juego, tal cual) + atención (% de atención × 5, si rindió con cámara): suman, sin máximo. Si empatan, desempata la atención.
     Cuenta el <b>mejor intento</b> de cada chofer. Los intentos con el tilde <b>🧪 Prueba</b> entran marcados (cada nombre de prueba cuenta como un chofer).
     El chofer solo ve su puntaje y su puesto.
     {% if coord %}Ves solo tus choferes, con su puesto en el ranking general.{% endif %}</p>
