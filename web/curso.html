@@ -767,9 +767,9 @@ function mostrarResultado(r) {
     (r.puntos ? `<div class="puntos-final"><div class="pf-num">🏆 ${r.puntos.puntos.toLocaleString("es-AR")}<small> puntos</small></div>` +
       `<div class="pf-det">${CURSO.examen ? `Examen ${r.puntos.examen.toLocaleString("es-AR")}` : `Curso ${r.puntos.examen.toLocaleString("es-AR")}`}${r.puntos.con_juegos ? ` + juegos ${r.puntos.juegos.toLocaleString("es-AR")}` : ""} · máximo ${r.puntos.maximo.toLocaleString("es-AR")}</div>` +
       (r.ranking && r.ranking.puesto ? `<div class="pf-puesto">${r.ranking.puesto <= 3 ? ["🥇", "🥈", "🥉"][r.ranking.puesto - 1] + " " : ""}` +
-        `${r.ranking.prueba ? "Quedarías" : "Estás"} <b>${r.ranking.puesto}º</b> de ${r.ranking.de} en el ranking del curso` +
-        `${!r.ranking.prueba && r.ranking.mejor_puntos > r.puntos.puntos ? ` <small>(con tu mejor intento: ${r.ranking.mejor_puntos.toLocaleString("es-AR")} puntos)</small>` : ""}` +
-        `${r.ranking.prueba ? " <small>(intento de prueba: no entra en el ranking)</small>" : ""}</div>` : "") + `</div>` : "") +
+        `Estás <b>${r.ranking.puesto}º</b> de ${r.ranking.de} en el ranking del curso` +
+        `${r.ranking.mejor_puntos > r.puntos.puntos ? ` <small>(con tu mejor intento: ${r.ranking.mejor_puntos.toLocaleString("es-AR")} puntos)</small>` : ""}` +
+        `${r.ranking.prueba ? " <small>(🧪 intento de prueba)</small>" : ""}</div>` : "") + `</div>` : "") +
     (estado.modo === "camara"
       ? `<h3>Tu atención durante el estudio</h3><div class="metricas">` +
         `<div><b>${a.pct}%</b>atención</div><div><b>${a.distracciones}</b>distracciones</div>` +

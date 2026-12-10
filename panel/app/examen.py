@@ -232,11 +232,17 @@ def calcular_puntos(puntaje, juegos):
     return {"puntos": examen + jg, "examen": examen, "juegos": jg, "con_juegos": pct is not None}
 
 
-def ranking(curso, por="puntos", desde=None, hasta=None):
-    """Ranking de choferes del curso con su MEJOR intento (los intentos de prueba del panel no entran).
+def _clave_chofer(r):
+    """Los intentos de prueba usan todos el DNI 99999999: cada NOMBRE de prueba cuenta como un chofer distinto."""
+    return f"{r['dni']}|{(r.get('nombre') or '').strip().lower()}" if r.get("prueba") else r["dni"]
+
+
+def ranking(curso, por="puntos", desde=None, hasta=None, pruebas=True):
+    """Ranking de choferes del curso con su MEJOR intento. pruebas=True: entran los intentos de prueba del panel (🧪, uno
+    por nombre) para verlo en acción; se limpian antes de producción con borrar_pruebas().
     por = "puntos" (desempate: más atención, después quien llegó antes) o "atencion" (solo con cámara; desempate: menos
     distracciones, más puntos). Puesto «olímpico»: empatados comparten puesto."""
-    q, a = "SELECT * FROM resultados WHERE curso=? AND COALESCE(prueba, 0)=0", [curso]
+    q, a = "SELECT * FROM resultados WHERE curso=?" + ("" if pruebas else " AND COALESCE(prueba, 0)=0"), [curso]
     if desde:
         q += " AND substr(fecha, 1, 10) >= ?"; a.append(desde)
     if hasta:
@@ -251,9 +257,10 @@ def ranking(curso, por="puntos", desde=None, hasta=None):
         clave = lambda r: (-(r["puntos"] or 0), -(r["atencion_pct"] or 0), r["fecha"])
     mejor, intentos = {}, {}
     for r in filas:
-        intentos[r["dni"]] = intentos.get(r["dni"], 0) + 1
-        if r["dni"] not in mejor or clave(r) < clave(mejor[r["dni"]]):
-            mejor[r["dni"]] = r
+        k = _clave_chofer(r)
+        intentos[k] = intentos.get(k, 0) + 1
+        if k not in mejor or clave(r) < clave(mejor[k]):
+            mejor[k] = r
     orden = sorted(mejor.values(), key=clave)
     salida, previo, puesto = [], None, 0
     for i, r in enumerate(orden, 1):
@@ -266,20 +273,18 @@ def ranking(curso, por="puntos", desde=None, hasta=None):
             jg = {}
         salida.append({"puesto": puesto, "dni": r["dni"], "nombre": r["nombre"], "empresa": r["empresa"], "puntos": r["puntos"] or 0,
                        "puntaje": r["puntaje"], "aprobado": bool(r["aprobado"]), "atencion": r["atencion_pct"],
-                       "distracciones": r["distracciones"], "fecha": r["fecha"], "intentos": intentos[r["dni"]], "id": r["id"],
+                       "distracciones": r["distracciones"], "fecha": r["fecha"], "intentos": intentos[_clave_chofer(r)], "id": r["id"],
+                       "prueba": bool(r.get("prueba")), "clave": _clave_chofer(r),
                        **{k: v for k, v in calcular_puntos(r["puntaje"], jg).items() if k != "puntos"}})
     return salida
 
 
-def posicion(curso, dni, puntos=None, atencion=None):
-    """Puesto del chofer en el ranking por puntos del curso (lo único que ve él). Con puntos dados (intento de prueba,
-    que no entra en el ranking) se calcula dónde quedaría."""
+def posicion(curso, dni, nombre=None, prueba=False):
+    """Puesto del chofer en el ranking por puntos del curso (lo único que ve él)."""
     rk = ranking(curso)
-    if puntos is not None:
-        mejores = sorted([x["puntos"] for x in rk if x["dni"] != dni] + [puntos], reverse=True)
-        return {"puesto": mejores.index(puntos) + 1, "de": len(mejores)}
+    k = _clave_chofer({"dni": dni, "nombre": nombre, "prueba": prueba})
     for x in rk:
-        if x["dni"] == dni:
+        if x["clave"] == k:
             return {"puesto": x["puesto"], "de": len(rk), "mejor_puntos": x["puntos"]}
     return {"puesto": None, "de": len(rk)}
 
@@ -342,7 +347,7 @@ def fin(b):
         c.execute(f"INSERT INTO resultados ({','.join(COLUMNAS)}) VALUES ({','.join('?' * len(COLUMNAS))})",
                   [fila[k] for k in COLUMNAS])
     # al chofer: sus puntos y su puesto en el ranking del curso (con su mejor intento); los de prueba, dónde quedarían
-    pos = posicion(s["curso"], s["dni"], puntos=pts["puntos"] if fila["prueba"] else None)
+    pos = posicion(s["curso"], s["dni"], s["nombre"], bool(fila["prueba"]))
     return {"ok": True, "correctas": correctas, "total": total, "puntaje": puntaje, "aprobado": fila["aprobado"],
             "aprobacion": aprobacion, "fallas": fallas, "diploma": fila["diploma"],
             "puntos": {**pts, "maximo": PUNTOS_EXAMEN + (PUNTOS_JUEGOS if pts["con_juegos"] else 0)},

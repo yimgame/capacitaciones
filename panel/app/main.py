@@ -819,16 +819,17 @@ def ranking_pagina(req: Request):
 
 
 @app.get(PREFIJO + "/api/ranking")
-def ranking_api(req: Request, curso: str = "", desde: str = "", hasta: str = "", transporte: str = ""):
+def ranking_api(req: Request, curso: str = "", desde: str = "", hasta: str = "", transporte: str = "", pruebas: str = "1"):
     u = _requiere(req)
     if not cursos.obtener(curso):
         return JSONResponse({"ok": False, "error": "Elegí un curso"}, 400)
     d, h = (desde or None), (hasta or None)
-    rp, ra = examen.ranking(curso, "puntos", d, h), examen.ranking(curso, "atencion", d, h)
+    con_pruebas = pruebas != "0"
+    rp, ra = examen.ranking(curso, "puntos", d, h, con_pruebas), examen.ranking(curso, "atencion", d, h, con_pruebas)
     tid = _solo_transporte(u) or (int(transporte) if str(transporte).isdigit() else None)
     if tid:                                     # el puesto sigue siendo el global; se muestran solo los de ese transporte
         dnis = {ch["dni"] for ch in padron.choferes(tid, incluir_inactivos=True)}
-        rp, ra = [x for x in rp if x["dni"] in dnis], [x for x in ra if x["dni"] in dnis]
+        rp, ra = [x for x in rp if x["dni"] in dnis or x["prueba"]], [x for x in ra if x["dni"] in dnis or x["prueba"]]
     return {"ok": True, "puntos": rp, "atencion": ra}
 
 
