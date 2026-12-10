@@ -1,12 +1,16 @@
 <!doctype html>
 <html lang="es">
 <head>
+<script>/* tema elegido por la persona (☀ claro / 🌙 oscuro / 🖥 automático = el del sistema); queda en este navegador */
+try { const t = localStorage.getItem("cap_tema"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Capacitación</title>
 <style>
 :root { --bg:#f5f6f8; --panel:#fff; --txt:#1c2230; --suave:#677085; --borde:#e2e5eb; --acento:#1f6feb; --ok:#1a7f37; --mal:#cf222e; --aviso:#9a6700; }
-@media (prefers-color-scheme: dark) { :root { --bg:#0f1218; --panel:#171b23; --txt:#e6e9ef; --suave:#8b93a5; --borde:#2a3040; --acento:#4c8dff; --ok:#3fb950; --mal:#f85149; --aviso:#d29922; } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#0f1218; --panel:#171b23; --txt:#e6e9ef; --suave:#8b93a5; --borde:#2a3040; --acento:#4c8dff; --ok:#3fb950; --mal:#f85149; --aviso:#d29922; color-scheme: dark; } }
+:root[data-theme="dark"] { --bg:#0f1218; --panel:#171b23; --txt:#e6e9ef; --suave:#8b93a5; --borde:#2a3040; --acento:#4c8dff; --ok:#3fb950; --mal:#f85149; --aviso:#d29922; color-scheme: dark; }
+.b-tema { position: fixed; top: 10px; right: 10px; left: auto; width: auto !important; min-width: 0; margin: 0 !important; z-index: 50; border: 1px solid var(--borde); background: var(--panel); color: var(--txt); border-radius: 999px; padding: 4px 10px; font-size: 16px; cursor: pointer; }
 * { box-sizing:border-box; }
 body { margin:0; background:var(--bg); color:var(--txt); font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
 main { max-width:640px; margin:0 auto; padding:16px; }
@@ -82,6 +86,7 @@ button.girar:disabled { opacity:1; background:#9aa3b2; }
 </style>
 </head>
 <body>
+<button type="button" id="b-tema" class="b-tema"></button>
 <main>
   <!-- 1. Registro -->
   <section id="paso-registro" class="panel">
@@ -784,6 +789,17 @@ function mostrarResultado(r) {
     `<p><a href="/">← Volver a las capacitaciones</a></p>`;
   mostrar("paso-resultado");
 }
+</script>
+<script>
+// botón de tema: automático → claro → oscuro (se guarda en este navegador, vale para el panel y los cursos)
+(() => { const b = document.getElementById("b-tema"); if (!b) return; const R = document.documentElement, ORD = ["", "light", "dark"],
+    ICO = { "": "🖥", light: "☀️", dark: "🌙" }, TXT = { "": "automático (el del sistema)", light: "claro", dark: "oscuro" };
+  const pintar = () => { const t = R.dataset.theme || ""; b.textContent = ICO[t]; b.title = "Tema: " + TXT[t] + " — tocá para cambiar"; };
+  b.onclick = () => { const t = ORD[(ORD.indexOf(R.dataset.theme || "") + 1) % 3];
+    if (t) R.dataset.theme = t; else delete R.dataset.theme;
+    try { t ? localStorage.setItem("cap_tema", t) : localStorage.removeItem("cap_tema"); } catch (e) {}
+    pintar(); window.dispatchEvent(new Event("tema")); };
+  pintar(); })();
 </script>
 </body>
 </html>

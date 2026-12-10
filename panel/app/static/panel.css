@@ -106,3 +106,7 @@ textarea.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, mono
 .barra-subida > div { height: 100%; width: 0; background: var(--verde); transition: width .3s; }
 tr.apagado { opacity: .6; }
 td.acciones { white-space: nowrap; }
+
+/* botón de tema (claro / oscuro / automático) */
+.b-tema { border: 1px solid var(--borde); background: var(--tarjeta); color: var(--txt); border-radius: 999px; padding: 2px 9px; font-size: 15px; cursor: pointer; line-height: 1.4; }
+.b-tema-flotante { position: fixed; top: 10px; right: 10px; z-index: 50; }
