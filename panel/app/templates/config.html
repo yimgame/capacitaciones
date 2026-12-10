@@ -6,6 +6,16 @@
   {% if msg %}<p class="ok">{{ msg }}</p>{% endif %}
   {% if error %}<p class="error">{{ error }}</p>{% endif %}
 
+  <h2>🧪 Intentos de prueba</h2>
+  <p class="suave">Los que se hacen con el tilde «🧪 Prueba» de la página del curso (solo usuarios del panel). Entran en el ranking y las estadísticas
+    para ver todo en acción; antes de arrancar con los choferes de verdad, borralos.</p>
+  {% if pruebas %}
+  <table style="max-width:640px">{% for k, n in pruebas.items() %}<tr><th>{{ cursos.get(k, k) }}</th><td>{{ n }} intento(s)</td></tr>{% endfor %}</table>
+  <form method="post" style="margin-top:10px" onsubmit="return confirm('¿Borrar los {{ pruebas.values()|sum }} intentos de prueba? No se puede deshacer (los de los choferes no se tocan).')">
+    <button name="accion" value="borrar_pruebas" class="chico peligro">🗑 Borrar todos los intentos de prueba</button></form>
+  {% else %}<p>✔ No hay intentos de prueba guardados.</p>{% endif %}
+  <hr style="border:0;border-top:1px solid var(--borde);margin:18px 0">
+
   <h2>🤖 IA (Gemini de Google)</h2>
   <p class="suave">La usan el tutti frutti (valida las respuestas que no están en la lista) y «✨ Sugerir con IA» del editor de juegos.
     A Google solo le llegan palabras sueltas, nunca datos de los choferes.</p>

@@ -15,6 +15,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.concurrency import run_in_threadpool
 
 from . import auth, cursos, datos, demo, diploma, examen, ia, padron, respaldo
+from . import demo as demo_mod
 
 BASE = Path(__file__).resolve().parent
 PREFIJO = "/panel"
@@ -244,7 +245,9 @@ def _usuarios_pagina(req, u, nuevo=None, error=None):
 
 
 def _config(req, u, msg=None, error=None, status=200):
-    return plantillas.TemplateResponse(req, "config.html", {"u": u, "ia": ia.estado(), "msg": msg, "error": error}, status_code=status)
+    return plantillas.TemplateResponse(req, "config.html", {"u": u, "ia": ia.estado(), "msg": msg, "error": error,
+                                                            "pruebas": examen.contar_pruebas(), "cursos": {c["slug"]: c["titulo"] for c in cursos.listar()}},
+                                       status_code=status)
 
 
 @app.get(PREFIJO + "/config", response_class=HTMLResponse)
@@ -260,6 +263,9 @@ async def config_guardar(req: Request, accion: str = Form(...), clave: str = For
         if accion == "clave_ia":
             await run_in_threadpool(ia.guardar_clave, clave, u["usuario"])
             return _config(req, u, msg="✔ Clave nueva probada y guardada. Ya la está usando (sin reiniciar).")
+        if accion == "borrar_pruebas":            # intentos hechos con el tilde 🧪 Prueba: antes de arrancar con los choferes
+            n = examen.borrar_pruebas(None)
+            return _config(req, u, msg=f"✔ Se borraron {n} intento(s) de prueba. El ranking y las estadísticas quedaron solo con los reales.")
         if accion == "probar_ia":
             ok = await run_in_threadpool(ia.probar)
             return _config(req, u, msg="✔ La IA respondió bien con la clave actual." if ok else None,
@@ -819,8 +825,11 @@ def ranking_pagina(req: Request):
 
 
 @app.get(PREFIJO + "/api/ranking")
-def ranking_api(req: Request, curso: str = "", desde: str = "", hasta: str = "", transporte: str = "", pruebas: str = "1"):
+def ranking_api(req: Request, curso: str = "", desde: str = "", hasta: str = "", transporte: str = "", pruebas: str = "1",
+                demo: str = ""):
     u = _requiere(req)
+    if demo == "1":                             # datos ficticios para mostrar la pantalla (como «Datos demo» del panel)
+        return {"ok": True, "puntos": globals().setdefault("_RANKING_DEMO", demo_mod.ranking()), "demo": True}
     if not cursos.obtener(curso):
         return JSONResponse({"ok": False, "error": "Elegí un curso"}, 400)
     d, h = (desde or None), (hasta or None)

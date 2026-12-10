@@ -2,6 +2,7 @@
 {% block titulo %}Ranking · Panel de capacitación{% endblock %}
 {% block contenido %}
 {% set coord = u.rol == 'coordinador' %}
+<div id="banner-demo" class="banner-demo" hidden>🧪 Estás viendo <b>datos ficticios de demostración</b>. Ninguno es real.</div>
 <section class="filtros tarjeta">
   <div class="fila-form">
     <label>Curso<select id="f-curso">{% for c in cursos %}<option value="{{ c.slug }}">{{ c.titulo }}</option>{% endfor %}</select></label>
@@ -12,6 +13,7 @@
       {% for t in transportes %}<option value="{{ t.id }}">{{ t.nombre }}</option>{% endfor %}</select></label>{% endif %}
     <label>Buscar<input id="f-txt" type="search" placeholder="nombre, DNI, transporte…"></label>
     <label style="display:flex;flex-direction:row;align-items:center;gap:6px;align-self:end;padding-bottom:8px" title="Los intentos hechos con el tilde 🧪 Prueba de la página del curso (cada nombre cuenta como un chofer). Se borran antes de producción."><input type="checkbox" id="f-pruebas" checked> 🧪 Incluir pruebas</label>
+    <label style="display:flex;flex-direction:row;align-items:center;gap:6px;align-self:end;padding-bottom:8px" title="Ranking ficticio para mostrar la pantalla"><input type="checkbox" id="f-demo"> Datos demo</label>
     <button type="button" class="chico" id="b-excel">⬇ Excel</button>
   </div>
   <p class="suave" style="margin:8px 0 0">
@@ -55,16 +57,16 @@ function rango() {
 async function ver() {
   try { localStorage.setItem("rk_curso", $("f-curso").value); } catch (e) {}
   const [desde, hasta] = rango();
-  const q = new URLSearchParams({ curso: $("f-curso").value, desde, hasta, transporte: $("f-transporte") ? $("f-transporte").value : "", pruebas: $("f-pruebas").checked ? "1" : "0" });
+  const q = new URLSearchParams({ curso: $("f-curso").value, desde, hasta, transporte: $("f-transporte") ? $("f-transporte").value : "", pruebas: $("f-pruebas").checked ? "1" : "0", demo: $("f-demo").checked ? "1" : "" });
   const r = await fetch(`${P}/api/ranking?${q}`, { credentials: "same-origin" }); const d = await r.json();
   if (!r.ok || !d.ok) { $("t-p").innerHTML = `<tr><td class="vacio">${esc(d.error || "error")}</td></tr>`; return; }
-  DATOS = d; pintar();
+  DATOS = d; $("banner-demo").hidden = !d.demo; pintar();
 }
 const filtrar = (xs) => { const t = $("f-txt").value.trim().toLowerCase(); return t ? xs.filter((x) => [x.nombre, x.dni, x.empresa].join(" ").toLowerCase().includes(t)) : xs; };
 const puesto = (x) => `<td class="puesto">${x.puesto <= 3 ? MED[x.puesto - 1] + " " : ""}${x.puesto}º</td>`;
 const fecha = (f) => f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "";
 const fila = (x) => `<tr class="${x.puesto <= 3 ? "podio-" + x.puesto : ""}">`;
-const chofer = (x) => `<td><a href="${P}/resultado/${x.id}" title="Ver el intento">${esc(x.nombre || "")}</a>${x.prueba ? ' <span class="chip-prueba" title="Intento de prueba del panel">🧪 prueba</span>' : ""}<br><small class="suave">${x.prueba ? "" : "DNI " + esc(x.dni)}${x.empresa && !x.prueba ? " · " + esc(x.empresa) : ""}</small></td>`;
+const chofer = (x) => `<td>${x.id ? `<a href="${P}/resultado/${x.id}" title="Ver el intento">${esc(x.nombre || "")}</a>` : esc(x.nombre || "")}${x.prueba ? ' <span class="chip-prueba" title="Intento de prueba del panel">🧪 prueba</span>' : ""}<br><small class="suave">${x.prueba ? "" : "DNI " + esc(x.dni)}${x.empresa && !x.prueba ? " · " + esc(x.empresa) : ""}</small></td>`;
 function pintar() {
   const p = filtrar(DATOS.puntos);
   $("n-p").textContent = `— ${DATOS.puntos.length} chofer(es)`;
@@ -84,7 +86,7 @@ $("b-excel").onclick = () => {
       x.atencion ?? "", x.puntaje, x.aprobado ? "sí" : "no", x.distracciones ?? "", x.intentos, fecha(x.fecha), x.prueba ? "sí" : ""])]), "Ranking");
   XLSX.writeFile(wb, `ranking-${curso.replace(/[^\wáéíóúñ -]/gi, "").trim()}.xlsx`);
 };
-["f-curso", "f-per", "f-transporte", "f-pruebas"].forEach((id) => $(id) && ($(id).onchange = ver));
+["f-curso", "f-per", "f-transporte", "f-pruebas", "f-demo"].forEach((id) => $(id) && ($(id).onchange = ver));
 $("f-txt").oninput = pintar;
 ver();
 </script>

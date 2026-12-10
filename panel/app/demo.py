@@ -77,3 +77,37 @@ def generar(banco_path, semilla=2024):
     for i, f in enumerate(formulario + atencion, 1):
         f["id"] = i
     return {"formulario": formulario, "atencion": atencion}
+
+
+
+def ranking(semilla=2024):
+    """Ranking ficticio para mostrar la pantalla (mismos nombres y transportes que la demo del panel): examen, juegos y atención."""
+    from . import examen
+    rnd = random.Random(semilla + 7)
+    ahora = datetime.now(timezone.utc)
+    filas = []
+    for empresa, n, calidad, uso_camara in EMPRESAS:
+        for _ in range(n):
+            h = calidad + rnd.gauss(0, 0.1)
+            puntaje = int(min(100, max(30, round(rnd.gauss(h * 100 + 8, 10) / 10) * 10)))
+            juegos = {"1": {"juego": "ahorcado", "titulo": "Ahorcado", "puntos": int(max(0, rnd.gauss(h * 100, 20))), "maximo": 100},
+                      "2": {"juego": "contrarreloj", "titulo": "Trivia contrarreloj", "puntos": int(max(0, rnd.gauss(h * 600, 120))), "maximo": 1000},
+                      "3": {"juego": "sopa", "titulo": "Sopa de letras", "puntos": int(max(0, rnd.gauss(h * 80, 15))), "maximo": 100}}
+            if rnd.random() < 0.25:                       # algunos no jugaron todos
+                juegos.pop("2")
+            camara = rnd.random() < uso_camara
+            aten = int(min(100, max(20, rnd.gauss(82 if h > 0.65 else 66, 12)))) if camara else None
+            p = examen.calcular_puntos(puntaje, juegos, aten)
+            filas.append({"dni": str(rnd.randint(20_000_000, 45_999_999)), "nombre": f"{rnd.choice(NOMBRES)} {rnd.choice(APELLIDOS)}",
+                          "empresa": empresa, "puntaje": puntaje, "aprobado": puntaje >= 70, "atencion": aten,
+                          "distracciones": rnd.randint(0, 9) if camara else None, "intentos": rnd.choice([1, 1, 1, 2, 2, 3]),
+                          "fecha": (ahora - timedelta(days=rnd.randint(0, 60), hours=rnd.randint(0, 12))).isoformat(),
+                          "id": None, "prueba": False, **p})
+    filas.sort(key=lambda r: (-r["puntos"], -(r["atencion"] or 0), r["distracciones"] or 0))
+    previo, puesto = None, 0
+    for i, r in enumerate(filas, 1):
+        if r["puntos"] != previo:
+            puesto, previo = i, r["puntos"]
+        r["puesto"] = puesto
+        r["clave"] = r["dni"]
+    return filas

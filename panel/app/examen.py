@@ -401,6 +401,12 @@ def resultados():
         return [dict(r) for r in c.execute("SELECT * FROM resultados ORDER BY fecha")]
 
 
+def contar_pruebas():
+    """{curso: cantidad} de intentos de prueba (tilde 🧪) guardados."""
+    with closing(cursos.con()) as c:
+        return {r["curso"]: r["n"] for r in c.execute("SELECT curso, COUNT(*) n FROM resultados WHERE prueba=1 GROUP BY curso")}
+
+
 def borrar_pruebas(curso=None):
     """Borra los resultados de prueba (tilde «Prueba» de la página del curso). Devuelve cuántos borró."""
     with closing(cursos.con()) as c, c:
