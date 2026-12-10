@@ -765,7 +765,7 @@ function mostrarResultado(r) {
         `<p style="font-size:18px">${esc(estado.registro.nombre)}: <b>${r.correctas} de ${r.total}</b> correctas (${r.puntaje}%). Se aprueba con ${r.aprobacion}%.</p>`
       : `<h2 class="res-ok">✅ ¡Completaste la capacitación!</h2><p style="font-size:18px">Gracias, ${esc(estado.registro.nombre)}.</p>`) +
     (r.puntos ? `<div class="puntos-final"><div class="pf-num">🏆 ${r.puntos.puntos.toLocaleString("es-AR")}<small> puntos</small></div>` +
-      `<div class="pf-det">${CURSO.examen ? `Examen ${r.puntos.examen.toLocaleString("es-AR")}` : `Curso ${r.puntos.examen.toLocaleString("es-AR")}`}${r.puntos.con_juegos ? ` + juegos ${r.puntos.juegos.toLocaleString("es-AR")}` : ""} · máximo ${r.puntos.maximo.toLocaleString("es-AR")}</div>` +
+      `<div class="pf-det">${CURSO.examen ? `Examen ${r.puntos.examen.toLocaleString("es-AR")}` : `Curso ${r.puntos.examen.toLocaleString("es-AR")}`}${r.puntos.con_juegos ? ` + juegos ${r.puntos.juegos.toLocaleString("es-AR")}` : ""}${r.puntos.con_atencion ? ` + atención ${r.puntos.atencion_pts.toLocaleString("es-AR")}` : ""} · máximo ${r.puntos.maximo.toLocaleString("es-AR")}</div>` +
       (r.ranking && r.ranking.puesto ? `<div class="pf-puesto">${r.ranking.puesto <= 3 ? ["🥇", "🥈", "🥉"][r.ranking.puesto - 1] + " " : ""}` +
         `Estás <b>${r.ranking.puesto}º</b> de ${r.ranking.de} en el ranking del curso` +
         `${r.ranking.mejor_puntos > r.puntos.puntos ? ` <small>(con tu mejor intento: ${r.ranking.mejor_puntos.toLocaleString("es-AR")} puntos)</small>` : ""}` +

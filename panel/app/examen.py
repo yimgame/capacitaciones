@@ -22,7 +22,7 @@ VENCE_SESION = 24 * 3600
 
 COLUMNAS = ["fecha", "nombre", "dni", "celular", "empresa", "fecha_nacimiento", "curso", "modo", "correctas", "total",
             "puntaje", "aprobado", "errores", "consentimiento", "atencion_pct", "distracciones", "salidas_pantalla",
-            "segundos_estudio", "segundos_sin_atencion", "dispositivo", "curso_version", "diploma", "detalle", "prueba", "puntos"]
+            "segundos_estudio", "segundos_sin_atencion", "dispositivo", "curso_version", "diploma", "detalle", "prueba", "puntos", "puntos_v"]
 DNI_PRUEBA = "99999999"   # el de los intentos de prueba (tilde «Prueba» de la página del curso, solo usuarios del panel)
 
 
@@ -53,14 +53,18 @@ def iniciar():
         if "diploma" not in {r["name"] for r in c.execute("PRAGMA table_info(resultados)")}:   # 2026-11-24
             c.execute("ALTER TABLE resultados ADD COLUMN diploma TEXT")
         c.execute("CREATE UNIQUE INDEX IF NOT EXISTS resultados_diploma ON resultados(diploma)")
-        if "puntos" not in {r["name"] for r in c.execute("PRAGMA table_info(resultados)")}:     # 2026-12-10: ranking
-            c.execute("ALTER TABLE resultados ADD COLUMN puntos INTEGER")
-        for r in c.execute("SELECT id, puntaje, detalle FROM resultados WHERE puntos IS NULL").fetchall():
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(resultados)")}
+        for col in ("puntos", "puntos_v"):                       # 2026-12-10: ranking (v2 = examen + juegos + atención)
+            if col not in cols:
+                c.execute(f"ALTER TABLE resultados ADD COLUMN {col} INTEGER")
+        for r in c.execute("SELECT id, puntaje, detalle, atencion_pct FROM resultados WHERE COALESCE(puntos_v, 0) < ?",
+                           (PUNTOS_VERSION,)).fetchall():
             try:
                 jg = (json.loads(r["detalle"] or "{}") or {}).get("juegos") or {}
             except ValueError:
                 jg = {}
-            c.execute("UPDATE resultados SET puntos=? WHERE id=?", (calcular_puntos(r["puntaje"], jg)["puntos"], r["id"]))
+            c.execute("UPDATE resultados SET puntos=?, puntos_v=? WHERE id=?",
+                      (calcular_puntos(r["puntaje"], jg, r["atencion_pct"])["puntos"], PUNTOS_VERSION, r["id"]))
 
 
 # Código de verificación del diploma: 12 caracteres sin los que se confunden (0/O, 1/I/L).
@@ -221,15 +225,19 @@ def responder(b):
 # ------------------------------------------------------------------ puntos y ranking (2026-12-10)
 PUNTOS_EXAMEN = 1000          # la nota del examen (0-100 %) × 10
 PUNTOS_JUEGOS = 500           # el % logrado en los juegos del curso × 5 (si el curso tiene juegos)
+PUNTOS_ATENCION = 500         # el % de atención × 5 (si rindió con cámara)
+PUNTOS_VERSION = 2            # sube si cambia la fórmula: los puntos guardados se recalculan al arrancar
 
 
-def calcular_puntos(puntaje, juegos):
-    """Puntos del intento: examen (hasta 1000) + juegos (hasta 500). Devuelve el total y el desglose."""
+def calcular_puntos(puntaje, juegos, atencion=None):
+    """Puntos del intento (un solo ranking): examen (hasta 1000) + juegos (hasta 500) + atención (hasta 500)."""
     examen = round((puntaje or 0) * PUNTOS_EXAMEN / 100)
     vals = [j for j in (juegos or {}).values() if isinstance(j, dict) and (j.get("maximo") or 0) > 0]
     pct = sum(min(j.get("puntos") or 0, j["maximo"]) for j in vals) / sum(j["maximo"] for j in vals) if vals else None
     jg = round(pct * PUNTOS_JUEGOS) if pct is not None else 0
-    return {"puntos": examen + jg, "examen": examen, "juegos": jg, "con_juegos": pct is not None}
+    at = round(max(0, min(100, atencion)) * PUNTOS_ATENCION / 100) if atencion is not None else 0
+    return {"puntos": examen + jg + at, "examen": examen, "juegos": jg, "atencion_pts": at,
+            "con_juegos": pct is not None, "con_atencion": atencion is not None}
 
 
 def _clave_chofer(r):
@@ -254,7 +262,7 @@ def ranking(curso, por="puntos", desde=None, hasta=None, pruebas=True):
     if por == "atencion":
         clave = lambda r: (-(r["atencion_pct"] or 0), r["distracciones"] or 0, -(r["puntos"] or 0), r["fecha"])
     else:
-        clave = lambda r: (-(r["puntos"] or 0), -(r["atencion_pct"] or 0), r["fecha"])
+        clave = lambda r: (-(r["puntos"] or 0), -(r["atencion_pct"] or 0), r["distracciones"] or 0, r["fecha"])
     mejor, intentos = {}, {}
     for r in filas:
         k = _clave_chofer(r)
@@ -275,7 +283,7 @@ def ranking(curso, por="puntos", desde=None, hasta=None, pruebas=True):
                        "puntaje": r["puntaje"], "aprobado": bool(r["aprobado"]), "atencion": r["atencion_pct"],
                        "distracciones": r["distracciones"], "fecha": r["fecha"], "intentos": intentos[_clave_chofer(r)], "id": r["id"],
                        "prueba": bool(r.get("prueba")), "clave": _clave_chofer(r),
-                       **{k: v for k, v in calcular_puntos(r["puntaje"], jg).items() if k != "puntos"}})
+                       **{k: v for k, v in calcular_puntos(r["puntaje"], jg, r["atencion_pct"]).items() if k != "puntos"}})
     return salida
 
 
@@ -338,8 +346,8 @@ def fin(b):
         "diploma": None, "prueba": s["prueba"] or 0,
         "detalle": json.dumps({"fallas": fallas, "aprobacion": aprobacion, "juegos": _juegos(b.get("juegos"))}, ensure_ascii=False),
     }
-    pts = calcular_puntos(puntaje, json.loads(fila["detalle"])["juegos"])
-    fila["puntos"] = pts["puntos"]
+    pts = calcular_puntos(puntaje, json.loads(fila["detalle"])["juegos"], fila["atencion_pct"])
+    fila["puntos"], fila["puntos_v"] = pts["puntos"], PUNTOS_VERSION
     curso = cursos.obtener(s["curso"]) or {}
     if fila["aprobado"] and curso.get("diploma", True):
         fila["diploma"] = codigo_diploma()
@@ -350,7 +358,7 @@ def fin(b):
     pos = posicion(s["curso"], s["dni"], s["nombre"], bool(fila["prueba"]))
     return {"ok": True, "correctas": correctas, "total": total, "puntaje": puntaje, "aprobado": fila["aprobado"],
             "aprobacion": aprobacion, "fallas": fallas, "diploma": fila["diploma"],
-            "puntos": {**pts, "maximo": PUNTOS_EXAMEN + (PUNTOS_JUEGOS if pts["con_juegos"] else 0)},
+            "puntos": {**pts, "maximo": PUNTOS_EXAMEN + (PUNTOS_JUEGOS if pts["con_juegos"] else 0) + (PUNTOS_ATENCION if pts["con_atencion"] else 0)},
             "ranking": {**pos, "prueba": bool(fila["prueba"])}}
 
 

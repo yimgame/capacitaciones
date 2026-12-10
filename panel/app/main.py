@@ -814,7 +814,7 @@ def ranking_pagina(req: Request):
     """Ranking de choferes por puntos y por atención: solo para los usuarios del panel (el chofer ve solo su puesto)."""
     u = _requiere(req)
     return plantillas.TemplateResponse(req, "ranking.html", {
-        "u": u, "cursos": cursos.listar(), "puntos_examen": examen.PUNTOS_EXAMEN, "puntos_juegos": examen.PUNTOS_JUEGOS,
+        "u": u, "cursos": cursos.listar(), "puntos_examen": examen.PUNTOS_EXAMEN, "puntos_juegos": examen.PUNTOS_JUEGOS, "puntos_atencion": examen.PUNTOS_ATENCION,
         "transportes": [t for t in padron.transportes() if not _solo_transporte(u) or t["id"] == _solo_transporte(u)]})
 
 
@@ -825,12 +825,12 @@ def ranking_api(req: Request, curso: str = "", desde: str = "", hasta: str = "",
         return JSONResponse({"ok": False, "error": "Elegí un curso"}, 400)
     d, h = (desde or None), (hasta or None)
     con_pruebas = pruebas != "0"
-    rp, ra = examen.ranking(curso, "puntos", d, h, con_pruebas), examen.ranking(curso, "atencion", d, h, con_pruebas)
+    rp = examen.ranking(curso, "puntos", d, h, con_pruebas)          # un solo ranking: examen + juegos + atención
     tid = _solo_transporte(u) or (int(transporte) if str(transporte).isdigit() else None)
     if tid:                                     # el puesto sigue siendo el global; se muestran solo los de ese transporte
         dnis = {ch["dni"] for ch in padron.choferes(tid, incluir_inactivos=True)}
-        rp, ra = [x for x in rp if x["dni"] in dnis or x["prueba"]], [x for x in ra if x["dni"] in dnis or x["prueba"]]
-    return {"ok": True, "puntos": rp, "atencion": ra}
+        rp = [x for x in rp if x["dni"] in dnis or x["prueba"]]
+    return {"ok": True, "puntos": rp}
 
 
 @app.get(PREFIJO + "/avance", response_class=HTMLResponse)
