@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block titulo %}Ranking · Panel de capacitación{% endblock %}
+{% block contenido %}
+{% set coord = u.rol == 'coordinador' %}
+<section class="filtros tarjeta">
+  <div class="fila-form">
+    <label>Curso<select id="f-curso">{% for c in cursos %}<option value="{{ c.slug }}">{{ c.titulo }}</option>{% endfor %}</select></label>
+    <label>Período<select id="f-per">
+      <option value="">Desde siempre</option><option value="mes">Este mes</option><option value="ant">Mes anterior</option>
+      <option value="30">Últimos 30 días</option><option value="anio">Este año</option></select></label>
+    {% if not coord %}<label>Transporte<select id="f-transporte"><option value="">Todos</option>
+      {% for t in transportes %}<option value="{{ t.id }}">{{ t.nombre }}</option>{% endfor %}</select></label>{% endif %}
+    <label>Buscar<input id="f-txt" type="search" placeholder="nombre, DNI, transporte…"></label>
+    <button type="button" class="chico" id="b-excel">⬇ Excel</button>
+  </div>
+  <p class="suave" style="margin:8px 0 0">
+    <b>Puntos</b> = examen (nota × 10, hasta {{ puntos_examen }}) + juegos (% logrado × 5, hasta {{ puntos_juegos }}, si el curso tiene juegos).
+    Cuenta el <b>mejor intento</b> de cada chofer; los intentos de prueba del panel no entran. El chofer solo ve su puntaje y su puesto.
+    {% if coord %}Ves solo tus choferes, con su puesto en el ranking general.{% endif %}</p>
+</section>
+
+<div class="rk-grid">
+  <section class="tarjeta">
+    <h2 style="margin-top:0">🏆 Por puntos <span class="suave" id="n-p"></span></h2>
+    <div class="tabla-scroll"><table id="t-p"></table></div>
+  </section>
+  <section class="tarjeta">
+    <h2 style="margin-top:0">👁 Por atención <span class="suave" id="n-a"></span></h2>
+    <p class="suave" style="margin:-4px 0 8px">Solo los intentos con cámara. Desempata quien tuvo menos distracciones.</p>
+    <div class="tabla-scroll"><table id="t-a"></table></div>
+  </section>
+</div>
+
+<style>
+.rk-grid { display: grid; gap: 16px; grid-template-columns: 1fr; }
+@media (min-width: 70rem) { .rk-grid { grid-template-columns: 3fr 2fr; } }
+.rk-grid .tabla-scroll { max-height: 70vh; overflow: auto; }
+td.puesto { font-weight: 800; font-size: 1.05em; white-space: nowrap; }
+tr.podio-1 td { background: color-mix(in srgb, #f5c518 18%, transparent); }
+tr.podio-2 td { background: color-mix(in srgb, #a7b0bb 18%, transparent); }
+tr.podio-3 td { background: color-mix(in srgb, #cd7f32 16%, transparent); }
+.barra-at { display: inline-block; height: 8px; border-radius: 4px; background: var(--acento, #2a78d6); vertical-align: middle; margin-right: 6px; }
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+const P = "{{ P }}";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const miles = (n) => Number(n || 0).toLocaleString("es-AR");
+const MED = ["🥇", "🥈", "🥉"];
+let DATOS = { puntos: [], atencion: [] };
+try { const c = localStorage.getItem("rk_curso"); if (c && [...$("f-curso").options].some((o) => o.value === c)) $("f-curso").value = c; } catch (e) {}
+function rango() {
+  const hoy = new Date(), iso = (d) => d.toISOString().slice(0, 10), v = $("f-per").value;
+  if (v === "mes") return [iso(new Date(hoy.getFullYear(), hoy.getMonth(), 1)), ""];
+  if (v === "ant") return [iso(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1)), iso(new Date(hoy.getFullYear(), hoy.getMonth(), 0))];
+  if (v === "30") { const d = new Date(hoy); d.setDate(d.getDate() - 29); return [iso(d), ""]; }
+  if (v === "anio") return [hoy.getFullYear() + "-01-01", ""];
+  return ["", ""];
+}
+async function ver() {
+  try { localStorage.setItem("rk_curso", $("f-curso").value); } catch (e) {}
+  const [desde, hasta] = rango();
+  const q = new URLSearchParams({ curso: $("f-curso").value, desde, hasta, transporte: $("f-transporte") ? $("f-transporte").value : "" });
+  const r = await fetch(`${P}/api/ranking?${q}`, { credentials: "same-origin" }); const d = await r.json();
+  if (!r.ok || !d.ok) { $("t-p").innerHTML = `<tr><td class="vacio">${esc(d.error || "error")}</td></tr>`; return; }
+  DATOS = d; pintar();
+}
+const filtrar = (xs) => { const t = $("f-txt").value.trim().toLowerCase(); return t ? xs.filter((x) => [x.nombre, x.dni, x.empresa].join(" ").toLowerCase().includes(t)) : xs; };
+const puesto = (x) => `<td class="puesto">${x.puesto <= 3 ? MED[x.puesto - 1] + " " : ""}${x.puesto}º</td>`;
+const fecha = (f) => f ? `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}` : "";
+const fila = (x) => `<tr class="${x.puesto <= 3 ? "podio-" + x.puesto : ""}">`;
+const chofer = (x) => `<td><a href="${P}/resultado/${x.id}" title="Ver el intento">${esc(x.nombre || "")}</a><br><small class="suave">DNI ${esc(x.dni)}${x.empresa ? " · " + esc(x.empresa) : ""}</small></td>`;
+function pintar() {
+  const p = filtrar(DATOS.puntos), a = filtrar(DATOS.atencion);
+  $("n-p").textContent = `— ${DATOS.puntos.length} chofer(es)`; $("n-a").textContent = `— ${DATOS.atencion.length} chofer(es)`;
+  $("t-p").innerHTML = `<thead><tr><th>Puesto</th><th>Chofer</th><th class="n">Puntos</th><th class="n">Examen</th><th class="n">Juegos</th><th class="n">Nota</th><th class="n">Atención</th><th class="n">Intentos</th><th>Fecha</th></tr></thead><tbody>` +
+    (p.map((x) => fila(x) + puesto(x) + chofer(x) + `<td class="n"><b>${miles(x.puntos)}</b></td><td class="n">${miles(x.examen)}</td><td class="n">${x.con_juegos ? miles(x.juegos) : "—"}</td>` +
+      `<td class="n">${x.puntaje}% ${x.aprobado ? "✅" : "❌"}</td><td class="n">${x.atencion ?? "—"}${x.atencion != null ? "%" : ""}</td><td class="n">${x.intentos}</td><td>${fecha(x.fecha)}</td></tr>`).join("")
+      || '<tr><td colspan="9" class="vacio">Todavía no hay resultados en este curso / período.</td></tr>') + "</tbody>";
+  $("t-a").innerHTML = `<thead><tr><th>Puesto</th><th>Chofer</th><th>Atención</th><th class="n">Distracciones</th><th class="n">Puntos</th></tr></thead><tbody>` +
+    (a.map((x) => fila(x) + puesto(x) + chofer(x) + `<td><span class="barra-at" style="width:${Math.round((x.atencion || 0) * 0.8)}px"></span><b>${x.atencion}%</b></td>` +
+      `<td class="n">${x.distracciones ?? 0}</td><td class="n">${miles(x.puntos)}</td></tr>`).join("")
+      || '<tr><td colspan="5" class="vacio">Nadie hizo este curso con cámara en el período.</td></tr>') + "</tbody>";
+}
+$("b-excel").onclick = () => {
+  const curso = $("f-curso").selectedOptions[0].textContent, wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Puesto", "Nombre", "DNI", "Transporte", "Puntos", "Examen", "Juegos", "Nota %", "Aprobado", "Atención %", "Intentos", "Fecha"],
+    ...filtrar(DATOS.puntos).map((x) => [x.puesto, x.nombre, x.dni, x.empresa, x.puntos, x.examen, x.con_juegos ? x.juegos : "", x.puntaje, x.aprobado ? "sí" : "no", x.atencion ?? "", x.intentos, fecha(x.fecha)])]), "Por puntos");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Puesto", "Nombre", "DNI", "Transporte", "Atención %", "Distracciones", "Puntos"],
+    ...filtrar(DATOS.atencion).map((x) => [x.puesto, x.nombre, x.dni, x.empresa, x.atencion, x.distracciones ?? 0, x.puntos])]), "Por atención");
+  XLSX.writeFile(wb, `ranking-${curso.replace(/[^\wáéíóúñ -]/gi, "").trim()}.xlsx`);
+};
+["f-curso", "f-per", "f-transporte"].forEach((id) => $(id) && ($(id).onchange = ver));
+$("f-txt").oninput = pintar;
+ver();
+</script>
+{% endblock %}
